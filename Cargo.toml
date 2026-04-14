@@ -1,0 +1,50 @@
+[package]
+name = "wdisplays"
+version = "0.1.0"
+edition = "2024"
+authors = ["cyclopsian", "emersion", "wdisplays contributors"]
+license = "MIT"
+description = "A graphical application for configuring displays in Wayland compositors"
+repository = "https://github.com/swaywm/wdisplays"
+keywords = ["wayland", "gtk", "display", "monitor", "configuration"]
+categories = ["gui", "multimedia::graphics"]
+
+[lib]
+name = "wdisplays"
+path = "src/lib.rs"
+
+[[bin]]
+name = "wdisplays"
+path = "src/main.rs"
+
+[dependencies]
+# Wayland protocols
+wayland-protocols = { version = "0.3", features = ["client", "generate"] }
+wayland-backend = "0.3"
+wayland-client = "0.31"
+
+# GTK and GLib
+glib = "0.19"
+gtk = "0.19"
+pango = "0.19"
+cairo-rs = { version = "0.16", features = ["freetype"] }
+
+# Graphics
+glutin = "0.31"
+wgpu = "22"
+
+# Error handling and logging
+anyhow = "1.0"
+thiserror = "2.0"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+
+# Utilities
+log = "0.4"
+
+[dev-dependencies]
+tempfile = "3.0"
