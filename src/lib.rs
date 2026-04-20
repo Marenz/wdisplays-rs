@@ -3,6 +3,8 @@
 //! This is a Rust port of the original C implementation. It provides a GUI for
 //! adjusting display settings including position, scale, rotation, and mode selection.
 
+#![allow(dead_code)]
+
 pub mod error;
 pub mod protocol;
 pub mod rendering;

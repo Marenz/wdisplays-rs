@@ -8,6 +8,7 @@ description = "A graphical application for configuring displays in Wayland compo
 repository = "https://github.com/swaywm/wdisplays"
 keywords = ["wayland", "gtk", "display", "monitor", "configuration"]
 categories = ["gui", "multimedia::graphics"]
+rust-version = "1.92"
 
 [lib]
 name = "wdisplays"
@@ -18,20 +19,14 @@ name = "wdisplays"
 path = "src/main.rs"
 
 [dependencies]
-# Wayland protocols
-wayland-protocols = { version = "0.3", features = ["client", "generate"] }
+# Wayland protocols (latest)
+wayland-protocols = { version = "0.32", features = ["client"] }
 wayland-backend = "0.3"
 wayland-client = "0.31"
 
-# GTK and GLib
-glib = "0.19"
-gtk = "0.19"
-pango = "0.19"
-cairo-rs = { version = "0.16", features = ["freetype"] }
-
-# Graphics
-glutin = "0.31"
-wgpu = "22"
+# GTK and GLib (latest stable compatible)
+glib = "0.18"
+gtk = "0.18"
 
 # Error handling and logging
 anyhow = "1.0"
@@ -41,10 +36,22 @@ tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 
 # Serialization
 serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
 
 # Utilities
 log = "0.4"
 
+# Pango for text rendering
+pango = "0.19"
+
+# OpenGL
+glutin = "0.32"
+wgpu = "22"
+
+# Num traits for math operations
+num-traits = "0.2"
+
+# GDK for cursor types
+gdk = "0.18"
+
 [dev-dependencies]
-tempfile = "3.0"
+tempfile = "3.21"

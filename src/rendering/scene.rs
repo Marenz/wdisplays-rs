@@ -2,10 +2,6 @@
 //!
 //! This module provides the scene graph representation for rendering.
 
-use std::f32::consts::PI;
-
-use crate::state::{constants, WdRenderData, WdRenderHeadData};
-
 /// Represents a visual element in the scene.
 #[derive(Debug, Clone)]
 pub enum WdSceneElement {
@@ -190,19 +186,5 @@ impl WdScene {
     /// Checks if the scene is empty.
     pub fn is_empty(&self) -> bool {
         self.elements.is_empty()
-    }
-}
-
-/// Converts a WdRenderHeadData to a WdRectangle.
-pub fn render_head_to_rectangle(render: &WdRenderHeadData, zoom: f64, margin: i32) -> WdRectangle {
-    WdRectangle {
-        x: render.x1 as f32,
-        y: render.y1 as f32,
-        width: (render.x2 - render.x1) as f32,
-        height: (render.y2 - render.y1) as f32,
-        color: crate::state::constants::BORDER_COLOR,
-        selected: render.clicked,
-        hovered: render.hovered,
-        rotation: 0.0,
     }
 }

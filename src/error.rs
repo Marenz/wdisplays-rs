@@ -28,10 +28,6 @@ pub enum WdError {
     #[error("Configuration error: {0}")]
     Config(String),
 
-    /// Serialization/Deserialization errors
-    #[error("Serialization error: {0}")]
-    Serialize(#[from] serde_json::Error),
-
     /// I/O errors
     #[error("IO error: {0}")]
     Io(std::io::Error),

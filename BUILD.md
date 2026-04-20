@@ -7,11 +7,13 @@ This document describes how to build the Rust port of wdisplays.
 ### System Dependencies
 
 ```bash
-# Ubuntu/Debian
-sudo apt install build-essential libgtk-3-dev libepoxy-dev libwayland-dev meson ninja
+# Ubuntu/Debian (GTK 3)
+sudo apt install build-essential libgtk-3-dev libepoxy-dev libwayland-dev \
+    libpango1.0-dev libcairo2-dev libgdk-pixbuf2.0-dev meson ninja
 
-# Or for Fedora
-sudo dnf install gtk3-devel epoxy-devel wayland-devel meson ninja-build
+# Or for Fedora (GTK 3)
+sudo dnf install gtk3-devel epoxy-devel wayland-devel \
+    pango-devel cairo-devel gdk-pixbuf2-devel meson ninja-build
 ```
 
 ### Rust Toolchain
@@ -21,7 +23,7 @@ sudo dnf install gtk3-devel epoxy-devel wayland-devel meson ninja-build
 curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
 source $HOME/.cargo/env
 
-# Ensure you have the latest stable Rust
+# Ensure you have Rust 1.92 or later (required by latest gtk4)
 rustup update stable
 rustup default stable
 ```
@@ -66,7 +68,6 @@ cargo run --release
 Currently, no feature flags are defined. Future versions may include:
 
 - `wayland-protocols` - Wayland protocol bindings (default)
-- `gtk3` - GTK 3 support (alternative to GTK 4)
 - `debug` - Enable debug assertions and logging
 - `testing` - Include test binaries
 
@@ -97,7 +98,7 @@ If you get errors about no Wayland display:
 
 If you see GTK initialization errors:
 
-1. Ensure GTK3/GTK4 development libraries are installed
+1. Ensure GTK3 development libraries are installed
 2. Check your GTK version: `gtk-query.theme-resources --version`
 3. Try setting `GTK_THEME=Adwaita` as an environment variable
 

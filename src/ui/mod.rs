@@ -4,11 +4,11 @@
 //! including the main window, output list, configuration forms, and canvas.
 
 pub mod app;
-pub mod widgets;
-pub mod forms;
 pub mod canvas;
+pub mod forms;
+pub mod widgets;
 
 pub use app::*;
-pub use widgets::*;
-pub use forms::*;
 pub use canvas::*;
+pub use forms::*;
+pub use widgets::*;

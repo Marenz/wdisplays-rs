@@ -3,12 +3,9 @@
 //! This module defines the main state structures that represent the application's
 //! configuration and runtime state.
 
-use std::{
-    collections::{HashMap, HashSet},
-    sync::{Arc, Mutex},
-};
-
-use wayland_client::protocol::wl_list;
+use std::fmt;
+use std::os::fd::RawFd;
+use std::sync::{Arc, Mutex};
 
 /// Maximum number of outputs we track.
 const HEADS_MAX: usize = 64;
@@ -17,19 +14,14 @@ const HEADS_MAX: usize = 64;
 const HOVER_USECS: u64 = 100_000;
 
 /// Represents an output (monitor) in the virtual layout.
+#[derive(Debug, Clone)]
 pub struct WdOutput {
     /// Name of the output.
     pub name: String,
-    /// Wayland output resource.
-    pub wl_output: Option<wayland_client::protocol::wl_output>,
-    /// XDG output for name lookup.
-    pub xdg_output: Option<wayland_client::protocol::zxdg_output_v1>,
     /// List of frames captured for this output.
     pub frames: Vec<WdFrame>,
     /// Overlay window for displaying output name.
-    pub overlay_window: Option<gtk::prelude::GtkWindow>,
-    /// Layer surface for the overlay.
-    pub overlay_surface: Option<wayland_client::protocol::zwlr_layer_surface_v1>,
+    pub overlay_window: Option<gtk::Window>,
 }
 
 impl WdOutput {
@@ -37,11 +29,8 @@ impl WdOutput {
     pub fn new(name: impl Into<String>) -> Self {
         Self {
             name: name.into(),
-            wl_output: None,
-            xdg_output: None,
             frames: Vec::new(),
             overlay_window: None,
-            overlay_surface: None,
         }
     }
 }
@@ -49,7 +38,7 @@ impl WdOutput {
 /// Represents a captured frame from an output.
 pub struct WdFrame {
     /// Wayland frame resource.
-    pub wlr_frame: Option<wayland_client::protocol::zwlr_screencopy_frame_v1>,
+    // pub wlr_frame: Option<// wayland_client::protocol::screencopy::zwlr_screencopy_frame_v1>,
     /// File descriptor for the frame data.
     pub capture_fd: Option<RawFd>,
     /// Stride (bytes per row).
@@ -59,9 +48,9 @@ pub struct WdFrame {
     /// Height in pixels.
     pub height: usize,
     /// Shared memory pool for the buffer.
-    pub pool: Option<wayland_client::protocol::wl_shm_pool>,
+    // pub pool: Option<wayland_client::protocol::shm::wl_shm_pool>,
     /// Wayland buffer for the frame.
-    pub buffer: Option<wayland_client::protocol::wl_buffer>,
+    // pub buffer: Option<wayland_client::protocol::shm::wl_buffer>,
     /// Raw pixel data.
     pub pixels: Option<Vec<u8>>,
     /// Timestamp of the frame.
@@ -72,27 +61,34 @@ pub struct WdFrame {
     pub swap_rgb: bool,
 }
 
-use std::os::unix::io::RawFd;
+impl Clone for WdFrame {
+    fn clone(&self) -> Self {
+        Self {
+            capture_fd: None,
+            stride: self.stride,
+            width: self.width,
+            height: self.height,
+            pixels: self.pixels.clone(),
+            tick: self.tick,
+            y_invert: self.y_invert,
+            swap_rgb: self.swap_rgb,
+        }
+    }
+}
 
-/// Configuration for an output head (individual display area).
-#[derive(Clone, Debug)]
-pub struct WdHeadConfig {
-    /// Whether this head is enabled.
-    pub enabled: bool,
-    /// Output width.
-    pub width: i32,
-    /// Output height.
-    pub height: i32,
-    /// Refresh rate in mHz.
-    pub refresh: i32,
-    /// X position.
-    pub x: i32,
-    /// Y position.
-    pub y: i32,
-    /// Scale factor.
-    pub scale: f64,
-    /// Transform.
-    pub transform: WlOutputTransform,
+impl fmt::Debug for WdFrame {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("WdFrame")
+            .field("capture_fd", &self.capture_fd)
+            .field("stride", &self.stride)
+            .field("width", &self.width)
+            .field("height", &self.height)
+            .field("pixels", &self.pixels.is_some())
+            .field("tick", &self.tick)
+            .field("y_invert", &self.y_invert)
+            .field("swap_rgb", &self.swap_rgb)
+            .finish()
+    }
 }
 
 /// Transform enumeration.
@@ -108,6 +104,28 @@ pub enum WlOutputTransform {
     FlippedRotate270 = 7,
 }
 
+impl WlOutputTransform {
+    /// Converts the transform to a C enum value.
+    pub fn to_c(&self) -> i32 {
+        *self as i32
+    }
+
+    /// Creates a transform from a C enum value.
+    pub fn from_c(value: i32) -> Option<Self> {
+        match value {
+            0 => Some(Self::Normal),
+            1 => Some(Self::Flipped),
+            2 => Some(Self::Rotate90),
+            3 => Some(Self::FlippedRotate90),
+            4 => Some(Self::Rotate180),
+            5 => Some(Self::FlippedRotate180),
+            6 => Some(Self::Rotate270),
+            7 => Some(Self::FlippedRotate270),
+            _ => None,
+        }
+    }
+}
+
 /// Mode for an output head.
 #[derive(Debug, Clone)]
 pub struct WdMode {
@@ -119,8 +137,6 @@ pub struct WdMode {
     pub refresh: i32,
     /// Whether this is the preferred mode.
     pub preferred: bool,
-    /// Wayland mode resource.
-    pub wlr_mode: Option<wayland_client::protocol::zwlr_output_mode_v1>,
 }
 
 /// Custom mode for an output head (when no predefined mode is selected).
@@ -145,7 +161,7 @@ impl Default for WdCustomMode {
 }
 
 /// Main rendering data for an output head.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct WdRenderHeadData {
     /// When this data was last updated (microseconds since epoch).
     pub updated_at: u64,
@@ -205,7 +221,7 @@ impl WdRenderHeadFlags {
 }
 
 /// Global rendering state.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct WdRenderData {
     /// Foreground color (RGBA).
     pub fg_color: [f32; 4],
@@ -247,17 +263,9 @@ pub struct WdPoint {
 }
 
 /// Main application state.
+
+#[derive(Debug, Clone)]
 pub struct WdState {
-    /// XDG output manager for getting output names.
-    pub xdg_output_manager: Option<wayland_client::protocol::zxdg_output_manager_v1>,
-    /// Output manager for virtual layout.
-    pub output_manager: Option<wayland_client::protocol::zwlr_output_manager_v1>,
-    /// Screencopy manager for frame capture.
-    pub copy_manager: Option<wayland_client::protocol::zwlr_screencopy_manager_v1>,
-    /// Layer shell for overlays.
-    pub layer_shell: Option<wayland_client::protocol::zwlr_layer_shell_v1>,
-    /// Shared memory for frame buffers.
-    pub shm: Option<wayland_client::protocol::wl_shm>,
     /// List of output heads.
     pub heads: Vec<WdHead>,
     /// List of outputs.
@@ -283,35 +291,35 @@ pub struct WdState {
     /// Last pan position.
     pub pan_last: WdPoint,
     /// GTK header stack.
-    pub header_stack: gtk::prelude::GtkStack,
+    pub header_stack: gtk::Stack,
     /// GTK stack for output forms.
-    pub stack: gtk::prelude::GtkBox,
+    pub stack: gtk::Box,
     /// Scrolled window for the canvas.
-    pub scroller: gtk::prelude::GtkScrolledWindow,
+    pub scroller: gtk::ScrolledWindow,
     /// GL canvas for rendering.
-    pub canvas: gtk::prelude::GtkGLArea,
+    pub canvas: gtk::GLArea,
     /// Spinner for apply state.
-    pub spinner: gtk::prelude::GtkSpinner,
+    pub spinner: gtk::Spinner,
     /// Zoom out button.
-    pub zoom_out: gtk::prelude::GtkButton,
+    pub zoom_out: gtk::Button,
     /// Zoom reset button.
-    pub zoom_reset: gtk::prelude::GtkButton,
+    pub zoom_reset: gtk::Button,
     /// Zoom in button.
-    pub zoom_in: gtk::prelude::GtkButton,
+    pub zoom_in: gtk::Button,
     /// Overlay widget.
-    pub overlay: gtk::prelude::GtkOverlay,
+    pub overlay: gtk::Overlay,
     /// Info bar.
-    pub info_bar: gtk::prelude::GtkInfoBar,
+    pub info_bar: gtk::InfoBar,
     /// Info label.
-    pub info_label: gtk::prelude::GtkLabel,
+    pub info_label: gtk::Label,
     /// Menu button.
-    pub menu_button: gtk::prelude::GtkButton,
+    pub menu_button: gtk::Button,
     /// Grab cursor.
-    pub grab_cursor: Option<gtk::prelude::GdkCursor>,
+    pub grab_cursor: Option<String>,
     /// Grabbing cursor.
-    pub grabbing_cursor: Option<gtk::prelude::GdkCursor>,
+    pub grabbing_cursor: Option<String>,
     /// Move cursor.
-    pub move_cursor: Option<gtk::prelude::GdkCursor>,
+    pub move_cursor: Option<String>,
     /// Canvas tick callback.
     pub canvas_tick: u32,
     /// GL data for rendering.
@@ -321,27 +329,24 @@ pub struct WdState {
 }
 
 /// OpenGL rendering data.
+#[derive(Debug, Default, Clone)]
 pub struct WdGlData {
-    /// Compiled shaders.
-    pub shaders: Vec<glutin::Shader>,
-    /// Program.
-    pub program: Option<glutin::Program>,
-    /// Texture for each head.
-    pub textures: Vec<Option<glutin::Texture>>,
+    // pub shaders: Vec<glutin::Shader>,
+    // pub program: Option<glutin::Program>,
+    // pub textures: Vec<Option<glutin::Texture>>,
 }
 
 /// Head (individual display area with metadata).
+#[derive(Debug, Clone)]
 pub struct WdHead {
     /// Parent state.
     pub state: Option<Arc<Mutex<WdState>>>,
-    /// Wayland head resource.
-    pub wlr_head: Option<wayland_client::protocol::zwlr_output_head_v1>,
     /// Parent output.
     pub output: Option<WdOutput>,
     /// Rendering data.
     pub render: Option<WdRenderHeadData>,
     /// Surface for text rendering.
-    pub surface: Option<cairo::Surface>,
+    pub surface: Option<()>,
     /// Unique ID.
     pub id: u32,
     /// Name.
@@ -374,7 +379,6 @@ impl Default for WdHead {
     fn default() -> Self {
         Self {
             state: None,
-            wlr_head: None,
             output: None,
             render: None,
             surface: None,
@@ -409,11 +413,6 @@ impl WdState {
     /// Creates a new application state.
     pub fn new() -> Self {
         Self {
-            xdg_output_manager: None,
-            output_manager: None,
-            copy_manager: None,
-            layer_shell: None,
-            shm: None,
             heads: Vec::new(),
             outputs: Vec::new(),
             serial: 0,
@@ -426,18 +425,18 @@ impl WdState {
             click_offset: WdPoint { x: 0.0, y: 0.0 },
             panning: false,
             pan_last: WdPoint { x: 0.0, y: 0.0 },
-            header_stack: gtk::prelude::GtkStack::new(),
-            stack: gtk::prelude::GtkBox::new(),
-            scroller: gtk::prelude::GtkScrolledWindow::new(),
-            canvas: gtk::prelude::GtkGLArea::new(),
-            spinner: gtk::prelude::GtkSpinner::new(),
-            zoom_out: gtk::prelude::GtkButton::new(),
-            zoom_reset: gtk::prelude::GtkButton::new(),
-            zoom_in: gtk::prelude::GtkButton::new(),
-            overlay: gtk::prelude::GtkOverlay::new(),
-            info_bar: gtk::prelude::GtkInfoBar::new(),
-            info_label: gtk::prelude::GtkLabel::new(),
-            menu_button: gtk::prelude::GtkButton::new(),
+            header_stack: gtk::Stack::new(),
+            stack: gtk::Box::new(gtk::Orientation::Horizontal, 0),
+            scroller: gtk::ScrolledWindow::new(None::<&gtk::Adjustment>, None::<&gtk::Adjustment>),
+            canvas: gtk::GLArea::new(),
+            spinner: gtk::Spinner::new(),
+            zoom_out: gtk::Button::with_label("Zoom Out"),
+            zoom_reset: gtk::Button::with_label("Reset"),
+            zoom_in: gtk::Button::with_label("Zoom In"),
+            overlay: gtk::Overlay::new(),
+            info_bar: gtk::InfoBar::new(),
+            info_label: gtk::Label::new(Some("Info")),
+            menu_button: gtk::Button::with_label("Menu"),
             grab_cursor: None,
             grabbing_cursor: None,
             move_cursor: None,

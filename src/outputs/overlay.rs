@@ -31,7 +31,7 @@ impl Default for WdOverlaySettings {
 /// Output overlay.
 pub struct WdOutputOverlay {
     /// Layer surface.
-    pub layer_surface: Option<wayland_client::protocol::zwlr_layer_surface_v1>,
+    pub layer_surface: Option<// wayland_client::protocol::zwlr_layer_surface_v1>,
     /// Settings.
     pub settings: WdOverlaySettings,
     /// Output name.

@@ -2,6 +2,9 @@
 //!
 //! This module provides mathematical helper functions used throughout the application.
 
+use num_traits::{cast::AsPrimitive, sign::Signed};
+use std::cmp::PartialOrd;
+
 /// Returns the maximum of two values.
 pub fn max<T: PartialOrd>(a: T, b: T) -> T {
     if a > b {
@@ -26,7 +29,7 @@ pub fn swap<T: Copy>(a: T, b: T) -> (T, T) {
 }
 
 /// Returns the absolute value of a number.
-pub fn abs<T: num_traits::sign::Signed>(a: T) -> T {
+pub fn abs<T: Signed + PartialOrd>(a: T) -> T {
     if a >= T::zero() {
         a
     } else {
@@ -35,7 +38,7 @@ pub fn abs<T: num_traits::sign::Signed>(a: T) -> T {
 }
 
 /// Rounds a number to the nearest integer.
-pub fn round<T: num_traits::cast::AsPrimitive<i32>>(a: T) -> i32 {
+pub fn round<T: AsPrimitive<i32>>(a: T) -> i32 {
     a.as_()
 }
 

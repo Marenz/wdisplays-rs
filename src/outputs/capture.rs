@@ -55,9 +55,9 @@ impl WdCapturedFrame {
 /// Frame capture manager.
 pub struct WdFrameCaptureManager {
     /// Copy manager global.
-    pub copy_manager: Option<wayland_client::protocol::zwlr_screencopy_manager_v1>,
+    pub copy_manager: Option<// wayland_client::protocol::zwlr_screencopy_manager_v1>,
     /// Pending captures.
-    pub pending_captures: Vec<wayland_client::protocol::zwlr_screencopy_frame_request_v1>,
+    pub pending_captures: Vec<// wayland_client::protocol::zwlr_screencopy_frame_request_v1>,
     /// Completed captures.
     pub completed_captures: Vec<WdCapturedFrame>,
     /// Whether capture is active.
@@ -84,7 +84,7 @@ impl WdFrameCaptureManager {
     /// Starts capturing a frame.
     pub fn start_capture(
         &mut self,
-        output: &wayland_client::protocol::wl_output,
+        output: &// wayland_client::protocol::wl_output,
         x: i32,
         y: i32,
         width: u32,
@@ -97,7 +97,7 @@ impl WdFrameCaptureManager {
     }
 
     /// Waits for all captures to complete.
-    pub fn wait_for_captures(&mut self, display: &wayland_client::WlDisplay) -> Result<(), String> {
+    pub fn wait_for_captures(&mut self, display: &// wayland_client::WlDisplay) -> Result<(), String> {
         // TODO: Wait for captures
         Ok(())
     }
@@ -126,7 +126,7 @@ impl WdFrameCaptureManager {
 /// Captures a frame from an output.
 pub fn capture_frame(
     manager: &mut WdFrameCaptureManager,
-    output: &wayland_client::protocol::wl_output,
+    output: &// wayland_client::protocol::wl_output,
     x: i32,
     y: i32,
     width: u32,

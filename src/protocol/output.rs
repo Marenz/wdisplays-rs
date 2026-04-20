@@ -1,11 +1,6 @@
 //! wlr-output-management protocol bindings.
 //!
-//! This module provides types and handlers for the wlr-output-management protocol,
-//! which is used to manage virtual output layouts in Wayland compositors.
-
-use wayland_backend::lib::wl_client::WlGlobal;
-use wayland_client::protocol::{wl_list, wl_resource};
-use wayland_client::WlDisplay;
+//! This module provides types and handlers for the wlr-output-management protocol.
 
 /// Output transform enumeration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -52,11 +47,8 @@ impl WlOutputTransform {
 }
 
 /// Represents a virtual output in the compositor.
-///
-/// This is a wrapper around wl_output that provides additional metadata.
+#[derive(Debug, Clone)]
 pub struct WlOutput {
-    /// The underlying Wayland resource.
-    pub resource: wl_resource::WlResource,
     /// Output name.
     pub name: String,
     /// Physical dimensions in millimeters.
@@ -70,8 +62,6 @@ pub struct WlOutput {
     pub model: String,
     /// Transform.
     pub transform: WlOutputTransform,
-    /// Current mode.
-    pub current_mode: Option<Weak<ZwlrOutputModeV1>>,
     /// Scale factor.
     pub scale: f64,
     /// Position in virtual space.
@@ -81,12 +71,36 @@ pub struct WlOutput {
     pub enabled: bool,
 }
 
-use std::sync::Weak;
+impl Default for WlOutput {
+    fn default() -> Self {
+        Self {
+            name: "default".to_string(),
+            physical_width: 1920,
+            physical_height: 1080,
+            subpixel: "rgb".to_string(),
+            make: "Unknown".to_string(),
+            model: "Unknown".to_string(),
+            transform: WlOutputTransform::Normal,
+            scale: 1.0,
+            x: 0,
+            y: 0,
+            enabled: true,
+        }
+    }
+}
+
+impl WlOutput {
+    /// Creates a new output.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self {
+            name: name.into(),
+            ..Default::default()
+        }
+    }
+}
 
 /// Output state change callback.
 pub struct OutputStateCallback {
-    /// The output that changed.
-    pub output: Weak<WlOutput>,
     /// New state (x, y).
     pub x: i32,
     pub y: i32,
@@ -94,8 +108,6 @@ pub struct OutputStateCallback {
 
 /// Output geometry changed callback.
 pub struct OutputGeometryCallback {
-    /// The output that changed.
-    pub output: Weak<WlOutput>,
     /// New physical dimensions.
     pub physical_width: i32,
     pub physical_height: i32,
@@ -105,72 +117,27 @@ pub struct OutputGeometryCallback {
 
 /// Output mode changed callback.
 pub struct OutputModeCallback {
-    /// The output that changed.
-    pub output: Weak<WlOutput>,
     /// New mode.
-    pub mode: Weak<ZwlrOutputModeV1>,
+    pub width: i32,
+    pub height: i32,
+    pub refresh: u32,
 }
 
 /// Output ready callback.
-pub struct OutputReadyCallback {
-    /// The output that became ready.
-    pub output: Weak<WlOutput>,
-}
+pub struct OutputReadyCallback {}
 
 /// Output removal callback.
-pub struct OutputRemoveCallback {
-    /// The output that was removed.
-    pub output: Weak<WlOutput>,
+pub struct OutputRemoveCallback {}
+
+/// XDG Output for getting output names.
+pub struct ZxdgOutputV1 {
+    /// Output name.
+    pub name: String,
 }
 
-/// Global for zwlr_output_manager_v1.
-pub type ZwlrOutputManagerV1 = WlGlobal<ZwlrOutputManagerV1Interface>;
-
-/// Interface for zwlr_output_manager_v1.
-pub struct ZwlrOutputManagerV1Interface {
-    _private: (),
-}
-
-/// Global for zwlr_output_head_v1.
-pub type ZwlrOutputHeadV1 = WlGlobal<ZwlrOutputHeadV1Interface>;
-
-/// Interface for zwlr_output_head_v1.
-pub struct ZwlrOutputHeadV1Interface {
-    _private: (),
-}
-
-/// Global for zwlr_output_mode_v1.
-pub type ZwlrOutputModeV1 = WlGlobal<ZwlrOutputModeV1Interface>;
-
-/// Interface for zwlr_output_mode_v1.
-pub struct ZwlrOutputModeV1Interface {
-    _private: (),
-}
-
-impl<WlDisplay> WlDisplay {
-    /// Creates a new zwlr_output_manager_v1 global.
-    pub fn create_output_manager(&self) -> ZwlrOutputManagerV1 {
-        // TODO: Implement actual creation
-        unimplemented!()
+impl ZxdgOutputV1 {
+    /// Creates a new ZxdgOutputV1.
+    pub fn new(name: impl Into<String>) -> Self {
+        Self { name: name.into() }
     }
-
-    /// Creates a new zwlr_output_head_v1 global.
-    pub fn create_output_head(&self) -> ZwlrOutputHeadV1 {
-        // TODO: Implement actual creation
-        unimplemented!()
-    }
-
-    /// Creates a new zwlr_output_mode_v1 global.
-    pub fn create_output_mode(&self) -> ZwlrOutputModeV1 {
-        // TODO: Implement actual creation
-        unimplemented!()
-    }
-}
-
-/// XDG Output global for getting output names.
-pub type ZxdgOutputV1 = WlGlobal<ZxdgOutputV1Interface>;
-
-/// Interface for zxdg_output_v1.
-pub struct ZxdgOutputV1Interface {
-    _private: (),
 }
