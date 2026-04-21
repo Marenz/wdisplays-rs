@@ -38,7 +38,7 @@ fn main() -> Result<(), WdError> {
     let state = std::sync::Arc::new(std::sync::Mutex::new(state));
 
     app.connect_activate(move |app| {
-        let window = ui::setup_window(&state);
+        let window = ui::app::setup_window(&state);
         window.set_application(Some(app));
         window.show();
     });
