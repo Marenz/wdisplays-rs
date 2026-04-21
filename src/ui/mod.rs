@@ -7,4 +7,5 @@ pub mod app;
 pub mod canvas;
 pub mod forms;
 pub mod head_form;
+pub mod update;
 pub mod widgets;
