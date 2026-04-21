@@ -34,6 +34,9 @@
 - [x] Placeholder canvas area (label, will be GLArea)
 - [x] Placeholder form page ("No outputs connected")
 - [ ] Per-output head forms (dynamic, created when heads appear)
+- [ ] `update_ui()` callback that recalculates canvas sizes
+- [ ] `has_changes()` diff check against current head state
+- [x] HeadForm struct with all fields matching `head.ui` pattern
 
 ---
 
