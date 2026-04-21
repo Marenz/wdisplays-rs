@@ -1,13 +1,12 @@
 //! wdisplays - A graphical application for configuring displays in Wayland compositors.
 
-#![allow(dead_code)]
-
 use anyhow::Result;
 use gtk::prelude::*;
 use gtk::Application;
 
 mod error;
 mod state;
+mod ui;
 
 use error::WdError;
 
@@ -22,16 +21,28 @@ fn main() -> Result<(), WdError> {
         return Err(WdError::Wayland("Not running on Wayland".into()));
     }
 
+    // Initialize GTK before any widget creation
+    if gtk::init().is_err() {
+        tracing::error!("Failed to initialize GTK");
+        return Err(WdError::gtk("Failed to initialize GTK"));
+    }
+
     // Create application
     let app = Application::new(
         Some("com.github.swaywm.wdisplays"),
         gtk::gio::ApplicationFlags::empty(),
     );
-    app.connect_activate(run);
+
+    let mut state = state::WdState::new();
+    state.init_gtk_widgets();
+    let state = std::sync::Arc::new(std::sync::Mutex::new(state));
+
+    app.connect_activate(move |app| {
+        let window = ui::setup_window(&state);
+        window.set_application(Some(app));
+        window.show();
+    });
+
     app.run();
     Ok(())
-}
-
-fn run(_app: &Application) {
-    tracing::info!("wdisplays ready");
 }

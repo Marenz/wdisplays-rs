@@ -291,29 +291,29 @@ pub struct WdState {
     /// Last pan position.
     pub pan_last: WdPoint,
     /// GTK header stack.
-    pub header_stack: gtk::Stack,
+    pub header_stack: Option<gtk::Stack>,
     /// GTK stack for output forms.
-    pub stack: gtk::Box,
+    pub stack: Option<gtk::Stack>,
     /// Scrolled window for the canvas.
-    pub scroller: gtk::ScrolledWindow,
+    pub scroller: Option<gtk::ScrolledWindow>,
     /// GL canvas for rendering.
-    pub canvas: gtk::GLArea,
+    pub canvas: Option<gtk::GLArea>,
     /// Spinner for apply state.
-    pub spinner: gtk::Spinner,
+    pub spinner: Option<gtk::Spinner>,
     /// Zoom out button.
-    pub zoom_out: gtk::Button,
+    pub zoom_out: Option<gtk::Button>,
     /// Zoom reset button.
-    pub zoom_reset: gtk::Button,
+    pub zoom_reset: Option<gtk::Button>,
     /// Zoom in button.
-    pub zoom_in: gtk::Button,
+    pub zoom_in: Option<gtk::Button>,
     /// Overlay widget.
-    pub overlay: gtk::Overlay,
+    pub overlay: Option<gtk::Overlay>,
     /// Info bar.
-    pub info_bar: gtk::InfoBar,
+    pub info_bar: Option<gtk::InfoBar>,
     /// Info label.
-    pub info_label: gtk::Label,
+    pub info_label: Option<gtk::Label>,
     /// Menu button.
-    pub menu_button: gtk::Button,
+    pub menu_button: Option<gtk::MenuButton>,
     /// Grab cursor.
     pub grab_cursor: Option<String>,
     /// Grabbing cursor.
@@ -411,6 +411,9 @@ pub mod constants {
 
 impl WdState {
     /// Creates a new application state.
+    ///
+    /// GTK widgets must be initialized separately via `init_gtk_widgets`
+    /// after `gtk::init()` has been called.
     pub fn new() -> Self {
         Self {
             heads: Vec::new(),
@@ -425,18 +428,18 @@ impl WdState {
             click_offset: WdPoint { x: 0.0, y: 0.0 },
             panning: false,
             pan_last: WdPoint { x: 0.0, y: 0.0 },
-            header_stack: gtk::Stack::new(),
-            stack: gtk::Box::new(gtk::Orientation::Horizontal, 0),
-            scroller: gtk::ScrolledWindow::new(None::<&gtk::Adjustment>, None::<&gtk::Adjustment>),
-            canvas: gtk::GLArea::new(),
-            spinner: gtk::Spinner::new(),
-            zoom_out: gtk::Button::with_label("Zoom Out"),
-            zoom_reset: gtk::Button::with_label("Reset"),
-            zoom_in: gtk::Button::with_label("Zoom In"),
-            overlay: gtk::Overlay::new(),
-            info_bar: gtk::InfoBar::new(),
-            info_label: gtk::Label::new(Some("Info")),
-            menu_button: gtk::Button::with_label("Menu"),
+            header_stack: None,
+            stack: None,
+            scroller: None,
+            canvas: None,
+            spinner: None,
+            zoom_out: None,
+            zoom_reset: None,
+            zoom_in: None,
+            overlay: None,
+            info_bar: None,
+            info_label: None,
+            menu_button: None,
             grab_cursor: None,
             grabbing_cursor: None,
             move_cursor: None,
@@ -444,6 +447,27 @@ impl WdState {
             gl_data: None,
             render: WdRenderData::default(),
         }
+    }
+
+    /// Initializes GTK widgets that require GTK to be running.
+    ///
+    /// Call this after `gtk::init()` or after creating a `gtk::Application`.
+    pub fn init_gtk_widgets(&mut self) {
+        self.header_stack = Some(gtk::Stack::new());
+        self.stack = Some(gtk::Stack::new());
+        self.scroller = Some(gtk::ScrolledWindow::new(
+            None::<&gtk::Adjustment>,
+            None::<&gtk::Adjustment>,
+        ));
+        self.canvas = Some(gtk::GLArea::new());
+        self.spinner = Some(gtk::Spinner::new());
+        self.zoom_out = Some(gtk::Button::with_label("Zoom Out"));
+        self.zoom_reset = Some(gtk::Button::with_label("Reset"));
+        self.zoom_in = Some(gtk::Button::with_label("Zoom In"));
+        self.overlay = Some(gtk::Overlay::new());
+        self.info_bar = Some(gtk::InfoBar::new());
+        self.info_label = Some(gtk::Label::new(Some("Info")));
+        self.menu_button = Some(gtk::MenuButton::new());
     }
 }
 
