@@ -239,6 +239,7 @@ impl HeadForm {
         for rotation in &rotations {
             let state_cb = state.clone();
             rotation.connect_toggled(move |_| {
+                update::hide_error(&state_cb);
                 update::update_ui(&state_cb);
             });
         }
@@ -312,8 +313,7 @@ impl HeadForm {
             self.scale.set_value(head.scale);
         }
         // Populate mode combo box from head.modes
-        let current_mode_index = if head.enabled && head.mode.is_some() {
-            let m = head.mode.as_ref().unwrap();
+        let current_mode_index = if let Some(m) = head.mode.as_ref().filter(|_| head.enabled) {
             head.modes.iter().position(|mode| {
                 mode.width == m.width && mode.height == m.height && mode.refresh == m.refresh
             })
@@ -341,8 +341,7 @@ impl HeadForm {
             self.pos_y.set_value(head.y as f64);
         }
         if fields & FIELD_MODE != 0 {
-            let (w, h, r) = if head.enabled && head.mode.is_some() {
-                let m = head.mode.as_ref().unwrap();
+            let (w, h, r) = if let Some(m) = head.mode.as_ref().filter(|_| head.enabled) {
                 (m.width, m.height, m.refresh)
             } else {
                 (

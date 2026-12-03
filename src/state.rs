@@ -6,12 +6,6 @@
 use std::fmt;
 use std::os::fd::RawFd;
 
-/// Maximum number of outputs we track.
-const HEADS_MAX: usize = 64;
-
-/// Duration for hover effects in microseconds.
-const HOVER_USECS: u64 = 100_000;
-
 /// Represents an output (monitor) in the virtual layout.
 #[derive(Debug, Clone)]
 pub struct WdOutput {
@@ -139,7 +133,7 @@ pub struct WdMode {
 }
 
 /// Custom mode for an output head (when no predefined mode is selected).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 pub struct WdCustomMode {
     /// Width in pixels.
     pub width: i32,
@@ -147,16 +141,6 @@ pub struct WdCustomMode {
     pub height: i32,
     /// Refresh rate in mHz.
     pub refresh: i32,
-}
-
-impl Default for WdCustomMode {
-    fn default() -> Self {
-        Self {
-            width: 0,
-            height: 0,
-            refresh: 0,
-        }
-    }
 }
 
 /// Main rendering data for an output head.
@@ -293,7 +277,7 @@ pub struct WdState {
     pub all_scale_input: Option<gtk::SpinButton>,
     pub rollback: Option<Vec<WdHead>>,
     pub countdown: Option<gtk::Label>,
-    pub trial_buttons: Option<(gtk::Label, gtk::Button)>,
+    pub trial_buttons: Option<(gtk::Label, gtk::Label)>,
     pub editor: Option<gtk::Paned>,
     pub trial_id: u64,
     /// Layout coordinate at the center of the preview, independent of zoom.
@@ -426,6 +410,11 @@ pub mod constants {
     pub const CANVAS_MARGIN: i32 = 40;
 }
 
+impl Default for WdState {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl WdState {
     /// Creates a new application state.
     ///

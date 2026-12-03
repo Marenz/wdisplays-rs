@@ -239,7 +239,7 @@ pub fn apply_state(state: &Arc<std::sync::Mutex<WdState>>) {
             s.rollback = Some(old);
             s.trial_id += 1;
             let id = s.trial_id;
-            s.countdown.as_ref().unwrap().set_text("Reverting in 15s");
+            s.countdown.as_ref().unwrap().set_text("in 15s");
             s.editor.as_ref().unwrap().set_sensitive(false);
             drop(s);
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
@@ -261,7 +261,7 @@ pub fn apply_state(state: &Arc<std::sync::Mutex<WdState>>) {
                 s.countdown
                     .as_ref()
                     .unwrap()
-                    .set_text(&format!("Reverting in {remaining}s"));
+                    .set_text(&format!("in {remaining}s"));
                 glib::ControlFlow::Continue
             });
             hide_error(state);
@@ -309,7 +309,7 @@ pub fn finish_trial(state: &Arc<std::sync::Mutex<WdState>>, keep: bool) -> bool 
                     .countdown
                     .as_ref()
                     .unwrap()
-                    .set_text("Restore failed");
+                    .set_text("· Retry");
                 return false;
             }
         }
@@ -406,42 +406,6 @@ pub fn update_canvas_size(state: &Arc<std::sync::Mutex<WdState>>) {
         canvas.set_size_request(1, 1);
     }
     update_zoom_label(&s);
-}
-
-/// Updates scroll adjustment sizes.
-fn update_scroll_size(s: &mut WdState) {
-    let scroller = match &s.scroller {
-        Some(sw) => sw.clone(),
-        None => return,
-    };
-
-    let h_adj = scroller.hadjustment();
-    let v_adj = scroller.vadjustment();
-
-    let viewport_width = scroller.allocated_width();
-    let viewport_height = scroller.allocated_height();
-    s.render.viewport_width = viewport_width.max(1) as usize;
-    s.render.viewport_height = viewport_height.max(1) as usize;
-
-    let scroll_x_upper = s.render.width.max(0);
-    let scroll_y_upper = s.render.height.max(0);
-
-    h_adj.set_upper(scroll_x_upper as f64);
-    v_adj.set_upper(scroll_y_upper as f64);
-    h_adj.set_page_size(viewport_width as f64);
-    v_adj.set_page_size(viewport_height as f64);
-    h_adj.set_page_increment(viewport_width as f64);
-    v_adj.set_page_increment(viewport_height as f64);
-    h_adj.set_step_increment(viewport_width as f64 / 10.0);
-    v_adj.set_step_increment(viewport_height as f64 / 10.0);
-
-    let x = h_adj.value().min(scroll_x_upper as f64);
-    let y = v_adj.value().min(scroll_y_upper as f64);
-    h_adj.set_value(x);
-    v_adj.set_value(y);
-
-    s.render.scroll_x = x as i32;
-    s.render.scroll_y = y as i32;
 }
 
 /// Updates the zoom reset button label.
@@ -655,7 +619,7 @@ pub fn ui_reset_head(head_index: usize, fields: u32, state: &Arc<std::sync::Mute
 /// Queues a canvas redraw by computing head positions from form values.
 pub fn queue_canvas_draw(state: &Arc<std::sync::Mutex<WdState>>) {
     // Read form values first (immutable borrow of forms)
-    let form_data: Vec<(bool, f64, f64, f64, f64, f64, usize, bool)> = {
+    let form_data: Vec<_> = {
         let s = state.lock().unwrap();
         let forms = match &s.head_forms {
             Some(f) => f,

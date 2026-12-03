@@ -31,6 +31,8 @@ pub fn control(state: &Arc<Mutex<WdState>>) -> gtk::Box {
     row.set_margin(8);
     let input = gtk::SpinButton::with_range(0.1, 16., 0.05);
     input.set_digits(2);
+    // Wheel gestures should not accidentally stage a desktop-wide reflow.
+    input.connect_scroll_event(|_, _| glib::Propagation::Stop);
     input.set_value(
         state
             .lock()
@@ -52,9 +54,11 @@ pub fn control(state: &Arc<Mutex<WdState>>) -> gtk::Box {
     row.pack_start(&input, false, false, 0);
     state.lock().unwrap().all_scale_input = Some(input.clone());
     let weak = Arc::downgrade(state);
+    let last_accepted = std::cell::Cell::new(input.value());
     input.connect_value_changed(move |input| {
         let Some(state) = weak.upgrade() else { return };
         if state.lock().unwrap().adjusting_global {
+            last_accepted.set(input.value());
             return;
         }
         let target = input.value();
@@ -82,7 +86,10 @@ pub fn control(state: &Arc<Mutex<WdState>>) -> gtk::Box {
             !(x.adjustment().lower()..=x.adjustment().upper()).contains(&xs[i])
                 || !(y.adjustment().lower()..=y.adjustment().upper()).contains(&ys[i])
         }) {
+            s.adjusting_global = true;
             drop(s);
+            input.set_value(last_accepted.get());
+            state.lock().unwrap().adjusting_global = false;
             update::show_error(
                 &state,
                 "This scale would place a monitor outside the supported position range.",
@@ -97,6 +104,8 @@ pub fn control(state: &Arc<Mutex<WdState>>) -> gtk::Box {
             y.set_value(ys[i]);
         }
         state.lock().unwrap().adjusting_global = false;
+        last_accepted.set(target);
+        update::hide_error(&state);
         update::update_ui(&state);
     });
     row

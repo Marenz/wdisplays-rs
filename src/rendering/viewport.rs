@@ -39,20 +39,12 @@ impl Default for WdViewportSettings {
 }
 
 /// Viewport manager.
+#[derive(Default)]
 pub struct WdViewportManager {
     /// Current viewport settings.
     pub settings: WdViewportSettings,
     /// Last update time.
     pub last_update: u64,
-}
-
-impl Default for WdViewportManager {
-    fn default() -> Self {
-        Self {
-            settings: WdViewportSettings::default(),
-            last_update: 0,
-        }
-    }
 }
 
 impl WdViewportManager {

@@ -87,10 +87,22 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
         .add_provider(&green, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     keep.style_context()
         .add_provider(&green, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
-    let revert = gtk::Button::with_label("Revert");
+    let revert = gtk::Button::new();
+    let restore_label = gtk::Label::new(Some("Restore previous layout"));
+    let restore_content = gtk::Box::new(Orientation::Horizontal, 4);
     let countdown = gtk::Label::new(None);
+    restore_content.pack_start(&restore_label, false, false, 0);
+    restore_content.pack_start(&countdown, false, false, 0);
+    revert.add(&restore_content);
+    revert.set_tooltip_text(Some("Click to restore now, or wait for the countdown."));
     let status_css = gtk::CssProvider::new();
-    status_css.load_from_data(b"label {color:#261b09;background-color:#ffce85;border-radius:6px;padding:4px 8px;font-weight:bold;}").unwrap();
+    status_css.load_from_data(b"button {background-image:none;background-color:#ffce85;padding:6px 12px;} label {color:#261b09;font-weight:bold;text-shadow:none;}").unwrap();
+    revert
+        .style_context()
+        .add_provider(&status_css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    restore_label
+        .style_context()
+        .add_provider(&status_css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     countdown
         .style_context()
         .add_provider(&status_css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
@@ -108,7 +120,6 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
     });
     trial.pack_start(&keep, false, false, 0);
     trial.pack_start(&revert, false, false, 0);
-    trial.pack_start(&countdown, false, false, 0);
     header_stack.add_named(&trial, "trial");
 
     let headerbar_title_hbox = gtk::Box::new(Orientation::Horizontal, 0);
@@ -174,7 +185,28 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
     info_label.set_wrap(true);
     info_label.set_halign(gtk::Align::Start);
     let info_content = info_bar.content_area();
-    info_content.pack_start(&info_label, true, true, 0);
+    let copy_message = gtk::Button::new();
+    copy_message.set_relief(gtk::ReliefStyle::None);
+    copy_message.set_tooltip_text(Some("Click to copy message"));
+    let message_row = gtk::Box::new(Orientation::Horizontal, 10);
+    let feedback = gtk::Label::new(Some("Copy"));
+    message_row.pack_start(&info_label, true, true, 0);
+    message_row.pack_end(&feedback, false, false, 0);
+    copy_message.add(&message_row);
+    copy_message.connect_clicked({
+        let label = info_label.clone();
+        let feedback = feedback.clone();
+        move |_| {
+            gtk::Clipboard::get(&gdk::SELECTION_CLIPBOARD).set_text(&label.text());
+            feedback.set_text("✓ Copied");
+        }
+    });
+    info_bar.connect_revealed_notify({
+        let feedback = feedback.clone();
+        move |_| feedback.set_text("Copy")
+    });
+    info_label.connect_label_notify(move |_| feedback.set_text("Copy"));
+    info_content.pack_start(&copy_message, true, true, 0);
     // The bar opts out of window.show_all(); show its children separately.
     info_content.show_all();
     info_label.show();
@@ -325,7 +357,7 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
         let mut s = state.lock().unwrap();
         s.header_stack = Some(header_stack);
         s.countdown = Some(countdown);
-        s.trial_buttons = Some((keep_label, revert));
+        s.trial_buttons = Some((keep_label, restore_label));
         s.editor = Some(paned);
         s.stack = Some(stack);
         s.scroller = Some(canvas_scroller);
@@ -421,7 +453,7 @@ fn render_drawing(
 
     // Background
     let bg = &_s.render.bg_color;
-    let _ = cr.set_source_rgba(bg[0] as f64, bg[1] as f64, bg[2] as f64, bg[3] as f64);
+    cr.set_source_rgba(bg[0] as f64, bg[1] as f64, bg[2] as f64, bg[3] as f64);
     let _ = cr.paint();
 
     // Draw each head's preview rectangle
@@ -595,24 +627,25 @@ fn draw_head_rect(
 
     // Fill rectangle
     cr.set_source_rgb(r, g, b);
-    let _ = cr.rectangle(x1, y1, w, h);
+    cr.rectangle(x1, y1, w, h);
     let _ = cr.fill();
 
     // Border
-    let _ = cr.set_source_rgba(
+    cr.set_source_rgba(
         border[0] as f64,
         border[1] as f64,
         border[2] as f64,
         border[3] as f64,
     );
-    let _ = cr.set_line_width(2.0);
-    let _ = cr.rectangle(x1, y1, w, h);
+    cr.set_line_width(2.0);
+    cr.rectangle(x1, y1, w, h);
     let _ = cr.stroke();
 }
 
 // === Header apply/cancel state ===
 
 fn cancel_changes(state: &Arc<std::sync::Mutex<WdState>>) {
+    update::hide_error(state);
     update::ui_reset_heads(state);
 }
 
@@ -831,7 +864,7 @@ fn handle_scroll(
         remainder.set(total.fract());
         let ticks = total.trunc() as i32;
         if ticks != 0 {
-            let button = {
+            let controls = {
                 let s = state.lock().unwrap();
                 s.stack
                     .as_ref()
@@ -840,11 +873,12 @@ fn handle_scroll(
                     .and_then(|i| s.head_forms.as_ref()?.get(i))
                     .filter(|f| f.enabled.is_active())
                     .map(|f| {
-                        f.rotations[(f.rotation_index() as i32 + ticks).rem_euclid(4) as usize]
-                            .clone()
+                        let next =
+                            (f.rotation_index() as i32 + ticks.signum()).rem_euclid(4) as usize;
+                        f.rotations[next].clone()
                     })
             };
-            if let Some(button) = button {
+            if let Some(button) = controls {
                 button.set_active(true);
             }
         }

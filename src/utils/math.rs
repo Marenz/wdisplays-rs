@@ -7,20 +7,12 @@ use std::cmp::PartialOrd;
 
 /// Returns the maximum of two values.
 pub fn max<T: PartialOrd>(a: T, b: T) -> T {
-    if a > b {
-        a
-    } else {
-        b
-    }
+    if a > b { a } else { b }
 }
 
 /// Returns the minimum of two values.
 pub fn min<T: PartialOrd>(a: T, b: T) -> T {
-    if a < b {
-        a
-    } else {
-        b
-    }
+    if a < b { a } else { b }
 }
 
 /// Swaps two values.
@@ -30,11 +22,7 @@ pub fn swap<T: Copy>(a: T, b: T) -> (T, T) {
 
 /// Returns the absolute value of a number.
 pub fn abs<T: Signed + PartialOrd>(a: T) -> T {
-    if a >= T::zero() {
-        a
-    } else {
-        -a
-    }
+    if a >= T::zero() { a } else { -a }
 }
 
 /// Rounds a number to the nearest integer.

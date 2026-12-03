@@ -13,6 +13,8 @@ This is a work-in-progress GTK 3 port of wdisplays. `src/compositor.rs` reads ou
 
 ## Architecture and conventions
 
+- The binary calls `wdisplays::run` in `src/application.rs`; share the library modules rather than compiling a second copy from `main.rs`. Check warnings with `cargo clippy --locked --all-targets -- -D warnings`.
+
 - Watch native output-manager `done` batches on the GTK loop. A WM restore may update live scale while the window stays open. Refresh clean forms; keep staged edits against the new live baseline when connector membership is unchanged.
 
 - Each Apply uses a fresh Wayland serial. Merge fields edited since the form baseline with the current compositor state; comparing entire snapshots for equality can indefinitely reject a second Apply after River settles a layout.

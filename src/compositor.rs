@@ -231,49 +231,45 @@ pub fn apply(before: &[WdHead], desired: &[WdHead]) -> Result<Vec<WdHead>> {
 wayland_client::delegate_noop!(Snapshot: ignore config_head::ZwlrOutputConfigurationHeadV1);
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    #[ignore = "requires a private two-output headless River instance"]
-    fn apply_to_isolated_headless_outputs() {
-        assert!(std::env::var_os("WAYLAND_SOCKET").is_none());
-        assert!(matches!(
-            std::env::var("WAYLAND_DISPLAY").as_deref(),
-            Ok("wayland-0" | "wayland-1")
-        ));
-        assert!(
-            std::env::var("XDG_RUNTIME_DIR")
-                .unwrap()
-                .contains("/wdisplays-test-")
-        );
-        let before = snapshot().unwrap();
-        assert_eq!(before.len(), 2);
-        assert!(
-            before
-                .iter()
-                .all(|h| h.enabled && h.name.starts_with("HEADLESS-"))
-        );
-        let mut desired = before.clone();
-        desired[0].scale = 1.25;
-        desired[0].x = 25;
-        desired[0].transform = T::FlippedRotate90;
-        apply(&before, &desired).unwrap();
-        let after = snapshot().unwrap();
-        let h = after.iter().find(|h| h.name == desired[0].name).unwrap();
-        assert_eq!((h.scale, h.x, h.transform), (1.25, 25, T::FlippedRotate90));
-        // Simulate an editor which still has the old snapshot. A second Apply
-        // must change only its newly edited field, preserving the settled layout.
-        let mut next = before.clone();
-        next[0].y += 48;
-        apply(&before, &next).unwrap();
-        let again = snapshot().unwrap();
-        let h = again.iter().find(|h| h.name == next[0].name).unwrap();
-        assert_eq!(
-            (h.scale, h.x, h.y, h.transform),
-            (1.25, 25, next[0].y, T::FlippedRotate90)
-        );
-    }
+#[test]
+#[ignore = "requires a private two-output headless River instance"]
+fn apply_to_isolated_headless_outputs() {
+    assert!(std::env::var_os("WAYLAND_SOCKET").is_none());
+    assert!(matches!(
+        std::env::var("WAYLAND_DISPLAY").as_deref(),
+        Ok("wayland-0" | "wayland-1")
+    ));
+    assert!(
+        std::env::var("XDG_RUNTIME_DIR")
+            .unwrap()
+            .contains("/wdisplays-test-")
+    );
+    let before = snapshot().unwrap();
+    assert_eq!(before.len(), 2);
+    assert!(
+        before
+            .iter()
+            .all(|h| h.enabled && h.name.starts_with("HEADLESS-"))
+    );
+    let mut desired = before.clone();
+    desired[0].scale = 1.25;
+    desired[0].x = 25;
+    desired[0].transform = T::FlippedRotate90;
+    apply(&before, &desired).unwrap();
+    let after = snapshot().unwrap();
+    let h = after.iter().find(|h| h.name == desired[0].name).unwrap();
+    assert_eq!((h.scale, h.x, h.transform), (1.25, 25, T::FlippedRotate90));
+    // Simulate an editor which still has the old snapshot. A second Apply
+    // must change only its newly edited field, preserving the settled layout.
+    let mut next = before.clone();
+    next[0].y += 48;
+    apply(&before, &next).unwrap();
+    let again = snapshot().unwrap();
+    let h = again.iter().find(|h| h.name == next[0].name).unwrap();
+    assert_eq!(
+        (h.scale, h.x, h.y, h.transform),
+        (1.25, 25, next[0].y, T::FlippedRotate90)
+    );
 }
 impl Dispatch<config::ZwlrOutputConfigurationV1, ()> for Snapshot {
     fn event(

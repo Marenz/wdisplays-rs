@@ -45,6 +45,11 @@ pub struct WdModeSelection {
     pub mode_box: gtk::Box,
 }
 
+impl Default for WdModeSelection {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl WdModeSelection {
     /// Creates a new mode selection.
     pub fn new() -> Self {
@@ -66,6 +71,11 @@ pub struct WdRotationSelection {
     pub rotation_box: gtk::Box,
 }
 
+impl Default for WdRotationSelection {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl WdRotationSelection {
     /// Creates a new rotation selection.
     pub fn new() -> Self {

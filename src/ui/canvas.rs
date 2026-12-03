@@ -10,6 +10,11 @@ pub struct WdGlCanvas {
     pub textures: Vec<u32>,
 }
 
+impl Default for WdGlCanvas {
+    fn default() -> Self {
+        Self::new()
+    }
+}
 impl WdGlCanvas {
     /// Creates a new GL canvas.
     pub fn new() -> Self {

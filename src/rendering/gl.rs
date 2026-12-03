@@ -11,21 +11,25 @@ pub struct WdGlContext {
     pub initialized: bool,
 }
 
+impl Default for WdGlContext {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl WdGlContext {
     pub fn new() -> Self {
         Self { initialized: false }
     }
 
     /// Initializes OpenGL extensions and shaders.
-    pub unsafe fn initialize(&mut self) {
-        let loader: fn(&str) -> *const std::ffi::c_void = |name: &str| {
-            // Wrap in an Option so we can safely convert.
-            // The returned pointer must not be freed (GL manages its own).
-            // This is safe because GL function names are static.
-            let cstr = std::ffi::CString::new(name).unwrap();
-            let ptr = cstr.into_raw() as *const std::ffi::c_void;
-            ptr
-        };
+    /// # Safety
+    /// Supply the current context's GL procedure resolver; returned addresses must
+    /// remain valid for all subsequent calls through these bindings.
+    pub unsafe fn initialize(
+        &mut self,
+        loader: impl FnMut(&'static str) -> *const std::ffi::c_void,
+    ) {
         gl::load_with(loader);
         self.initialized = true;
     }
@@ -137,11 +141,7 @@ impl WdProgram {
             let name_bytes = name.as_bytes();
             let location =
                 gl::GetUniformLocation(self.program, name_bytes.as_ptr() as *const GLchar);
-            if location >= 0 {
-                Some(location)
-            } else {
-                None
-            }
+            if location >= 0 { Some(location) } else { None }
         }
     }
 }
@@ -258,7 +258,7 @@ impl WdVertexBuffer {
             gl::BindBuffer(gl::ARRAY_BUFFER, self.vbo);
             gl::BufferData(
                 gl::ARRAY_BUFFER,
-                (data.len() * std::mem::size_of::<T>()) as GLsizeiptr,
+                std::mem::size_of_val(data) as GLsizeiptr,
                 data.as_ptr() as *const GLvoid,
                 gl::STATIC_DRAW,
             );
