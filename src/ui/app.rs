@@ -497,6 +497,17 @@ fn render_drawing(
             if let Some(image) = _s.thumbnails.get(&output.name) {
                 let _ = cr.save();
                 cr.translate(x, y);
+                // The thumbnail is already in live desktop orientation. Mirror
+                // only the pending difference, leaving tile annotations readable.
+                use crate::state::WlOutputTransform as T;
+                let live_flipped = matches!(
+                    output.transform,
+                    T::Flipped | T::FlippedRotate90 | T::FlippedRotate180 | T::FlippedRotate270
+                );
+                if head.queued.x_invert != live_flipped {
+                    cr.translate(f64::from(head.x2 - head.x1), 0.);
+                    cr.scale(-1., 1.);
+                }
                 cr.scale(
                     f64::from(head.x2 - head.x1) / f64::from(image.width()),
                     f64::from(head.y2 - head.y1) / f64::from(image.height()),
