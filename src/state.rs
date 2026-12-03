@@ -293,6 +293,7 @@ pub struct WdState {
     pub all_scale_input: Option<gtk::SpinButton>,
     pub rollback: Option<Vec<WdHead>>,
     pub countdown: Option<gtk::Label>,
+    pub trial_buttons: Option<(gtk::Label, gtk::Button)>,
     pub editor: Option<gtk::Paned>,
     pub trial_id: u64,
     /// Layout coordinate at the center of the preview, independent of zoom.
@@ -446,6 +447,7 @@ impl WdState {
             all_scale_input: None,
             rollback: None,
             countdown: None,
+            trial_buttons: None,
             editor: None,
             trial_id: 0,
             view_center: WdPoint { x: 0., y: 0. },

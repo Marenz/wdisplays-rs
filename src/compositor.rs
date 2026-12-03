@@ -15,6 +15,8 @@ use wayland_protocols_wlr::output_management::v1::client::{
 
 #[derive(Default)]
 struct Snapshot {
+    watching: bool,
+    committed: Option<Vec<WdHead>>,
     heads: Vec<Head>,
     modes: HashMap<ObjectId, WdMode>,
     serial: Option<u32>,
@@ -50,6 +52,41 @@ fn open() -> Result<Session> {
 pub fn snapshot() -> Result<Vec<WdHead>> {
     let (_, _, _, state) = open()?;
     Ok(materialize(&state))
+}
+
+/// Dispatch output events alongside GTK, publishing only complete manager batches.
+pub fn watch(mut changed: impl FnMut(Vec<WdHead>) + 'static) -> Result<()> {
+    use std::os::fd::{AsFd, AsRawFd};
+    let (conn, mut queue, manager, mut state) = open()?;
+    state.watching = true;
+    changed(materialize(&state));
+    let fd = conn.as_fd().as_raw_fd();
+    glib::source::unix_fd_add_local(
+        fd,
+        glib::IOCondition::IN | glib::IOCondition::HUP | glib::IOCondition::ERR,
+        move |_, condition| {
+            let _keep_alive = (&conn, &manager);
+            if condition.intersects(glib::IOCondition::HUP | glib::IOCondition::ERR) {
+                tracing::warn!("Output monitor disconnected");
+                return glib::ControlFlow::Break;
+            }
+            if let Some(read) = queue.prepare_read()
+                && let Err(e) = read.read()
+            {
+                tracing::warn!("Output monitor read failed: {e}");
+                return glib::ControlFlow::Break;
+            }
+            if let Err(e) = queue.dispatch_pending(&mut state) {
+                tracing::warn!("Output event dispatch failed: {e}");
+                return glib::ControlFlow::Break;
+            }
+            if let Some(heads) = state.committed.take() {
+                changed(heads);
+            }
+            glib::ControlFlow::Continue
+        },
+    );
+    Ok(())
 }
 fn materialize(state: &Snapshot) -> Vec<WdHead> {
     state
@@ -280,7 +317,7 @@ impl Dispatch<manager::ZwlrOutputManagerV1, ()> for Snapshot {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if s.serial.is_some() {
+        if !s.watching && s.serial.is_some() {
             return;
         }
         match e {
@@ -293,7 +330,12 @@ impl Dispatch<manager::ZwlrOutputManagerV1, ()> for Snapshot {
                 modes: vec![],
                 current: None,
             }),
-            manager::Event::Done { serial } => s.serial = Some(serial),
+            manager::Event::Done { serial } => {
+                s.serial = Some(serial);
+                if s.watching {
+                    s.committed = Some(materialize(s));
+                }
+            }
             _ => (),
         }
     }
@@ -308,7 +350,7 @@ impl Dispatch<head::ZwlrOutputHeadV1, ()> for Snapshot {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if s.serial.is_some() {
+        if !s.watching && s.serial.is_some() {
             return;
         }
         let Some(h) = s.heads.iter_mut().find(|h| h.id == p.id()) else {
@@ -368,7 +410,7 @@ impl Dispatch<mode::ZwlrOutputModeV1, ()> for Snapshot {
         _: &Connection,
         _: &QueueHandle<Self>,
     ) {
-        if s.serial.is_some() {
+        if !s.watching && s.serial.is_some() {
             return;
         }
         let Some(m) = s.modes.get_mut(&p.id()) else {

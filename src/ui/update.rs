@@ -24,7 +24,109 @@ pub const WD_FIELD_TRANSFORM: u32 = 1 << 7;
 /// Canvas margin in logical pixels.
 const CANVAS_MARGIN: i32 = 40;
 
-/// Updates the UI: checks for changes, recalculates canvas.
+fn layout_differences(
+    old: &[crate::state::WdHead],
+    live: &[crate::state::WdHead],
+) -> Vec<&'static str> {
+    let mut fields = Vec::new();
+    let mut add = |name| {
+        if !fields.contains(&name) {
+            fields.push(name);
+        }
+    };
+    if old.len() != live.len() {
+        add("connections");
+    }
+    for h in live {
+        let Some(p) = old.iter().find(|p| p.name == h.name) else {
+            add("connections");
+            continue;
+        };
+        if h.enabled != p.enabled {
+            add("enabled monitors");
+            continue;
+        }
+        if !h.enabled {
+            continue;
+        }
+        if h.scale != p.scale {
+            add("scale");
+        }
+        if (h.x, h.y) != (p.x, p.y) {
+            add("position");
+        }
+        if h.transform != p.transform {
+            add("orientation");
+        }
+        let mode = |h: &crate::state::WdHead| {
+            h.mode
+                .as_ref()
+                .map(|m| (m.width, m.height, m.refresh))
+                .unwrap_or((
+                    h.custom_mode.width,
+                    h.custom_mode.height,
+                    h.custom_mode.refresh,
+                ))
+        };
+        if mode(h) != mode(p) {
+            add("display mode");
+        }
+    }
+    fields
+}
+
+pub fn sync_live(state: &Arc<std::sync::Mutex<WdState>>, mut live: Vec<crate::state::WdHead>) {
+    let mut s = state.lock().unwrap();
+    // Keep connector indices stable for the current form widgets.
+    live.sort_by_key(|h| {
+        s.heads
+            .iter()
+            .position(|old| old.name == h.name)
+            .unwrap_or(usize::MAX)
+    });
+    let same_connectors =
+        live.len() == s.heads.len() && live.iter().zip(&s.heads).all(|(a, b)| a.name == b.name);
+    let keep_edits = s.head_forms.is_some()
+        && s.rollback.is_none()
+        && same_connectors
+        && has_changes_unlocked(&s);
+    let selected = s
+        .stack
+        .as_ref()
+        .and_then(|stack| stack.visible_child_name())
+        .and_then(|i| i.parse::<usize>().ok())
+        .and_then(|i| s.heads.get(i))
+        .map(|h| h.name.clone());
+    s.heads = live;
+    let restored = s
+        .rollback
+        .as_ref()
+        .is_some_and(|old| layout_differences(old, &s.heads).is_empty());
+    if restored {
+        s.rollback = None;
+        if let Some(editor) = &s.editor {
+            editor.set_sensitive(true);
+        }
+    }
+    if s.head_forms.is_none() {
+        return;
+    }
+    let page = selected.and_then(|name| s.heads.iter().position(|h| h.name == name));
+    let stack = s.stack.clone();
+    drop(s);
+    if keep_edits {
+        update_ui(state);
+    } else {
+        ui_reset_heads(state);
+        if let (Some(stack), Some(page)) = (stack, page) {
+            stack.set_visible_child_name(&page.to_string());
+        }
+    }
+    if restored {
+        show_message(state, gtk::MessageType::Info, "Previous layout restored");
+    }
+}
+
 pub fn update_ui(state: &Arc<std::sync::Mutex<WdState>>) {
     if state.lock().unwrap().adjusting_global {
         return;
@@ -38,6 +140,41 @@ pub fn update_ui(state: &Arc<std::sync::Mutex<WdState>>) {
 pub fn show_apply(state: &Arc<std::sync::Mutex<WdState>>) {
     let has = has_changes(state);
     let s = state.lock().unwrap();
+    if let (Some(old), Some((keep, restore))) = (&s.rollback, &s.trial_buttons) {
+        let changes: Vec<_> = s
+            .heads
+            .iter()
+            .filter(|h| h.enabled)
+            .filter_map(|h| {
+                let prev = old.iter().find(|p| p.enabled && p.name == h.name)?;
+                (prev.scale != h.scale).then_some((h.name.as_str(), prev.scale, h.scale))
+            })
+            .collect();
+        let details = changes
+            .iter()
+            .map(|(name, prev, now)| format!("{name}: {prev:.2}× → {now:.2}×"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        if let Some(&(_, prev, now)) = changes.first()
+            && changes.iter().all(|&(_, a, b)| a == prev && b == now)
+        {
+            keep.set_label(&format!("Keep {now:.2}×"));
+            restore.set_label(&format!("Restore {prev:.2}×"));
+        } else if changes.is_empty() && layout_differences(old, &s.heads).len() == 1 {
+            let field = layout_differences(old, &s.heads)[0];
+            keep.set_label(&format!("Keep {field}"));
+            restore.set_label(&format!("Restore {field}"));
+        } else {
+            keep.set_label("Keep current layout");
+            restore.set_label("Restore previous layout");
+        }
+        keep.set_tooltip_text(Some(
+            format!("Keep the settings currently on screen.\n{details}").trim_end(),
+        ));
+        restore.set_tooltip_text(Some(
+            format!("Return to the settings used before Apply.\n{details}").trim_end(),
+        ));
+    }
     if let Some(stack) = &s.header_stack {
         stack.set_visible_child_name(if s.rollback.is_some() {
             "trial"
@@ -598,11 +735,16 @@ pub fn queue_canvas_draw(state: &Arc<std::sync::Mutex<WdState>>) {
 
 /// Shows an error message in the info bar.
 pub fn show_error(state: &Arc<std::sync::Mutex<WdState>>, message: &str) {
+    show_message(state, gtk::MessageType::Error, message);
+}
+
+fn show_message(state: &Arc<std::sync::Mutex<WdState>>, kind: gtk::MessageType, message: &str) {
     let s = state.lock().unwrap();
     if let Some(info_label) = &s.info_label {
         info_label.set_text(message);
     }
     if let Some(info_bar) = &s.info_bar {
+        info_bar.set_message_type(kind);
         info_bar.set_visible(true);
         info_bar.set_revealed(true);
     }

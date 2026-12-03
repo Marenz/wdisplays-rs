@@ -76,9 +76,15 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
 
     header_stack.add_titled(&apply_box, "apply", "apply");
     let trial = gtk::Box::new(Orientation::Horizontal, 8);
-    let keep = gtk::Button::with_label("Keep");
+    let keep = gtk::Button::new();
+    let keep_label = gtk::Label::new(Some("Keep current layout"));
+    keep_label.set_width_chars(12);
+    keep.add(&keep_label);
     let green = gtk::CssProvider::new();
-    green.load_from_data(b"button {background-image:none;background-color:#237a46;color:white;font-weight:bold;padding:6px 18px;}").unwrap();
+    green.load_from_data(b"button {background-image:none;background-color:#237a46;padding:6px 12px;} label {color:white;font-weight:bold;text-shadow:none;}").unwrap();
+    keep_label
+        .style_context()
+        .add_provider(&green, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     keep.style_context()
         .add_provider(&green, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     let revert = gtk::Button::with_label("Revert");
@@ -318,6 +324,7 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
         let mut s = state.lock().unwrap();
         s.header_stack = Some(header_stack);
         s.countdown = Some(countdown);
+        s.trial_buttons = Some((keep_label, revert));
         s.editor = Some(paned);
         s.stack = Some(stack);
         s.scroller = Some(canvas_scroller);

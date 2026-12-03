@@ -13,6 +13,8 @@ This is a work-in-progress GTK 3 port of wdisplays. `src/compositor.rs` reads ou
 
 ## Architecture and conventions
 
+- Watch native output-manager `done` batches on the GTK loop. A WM restore may update live scale while the window stays open. Refresh clean forms; keep staged edits against the new live baseline when connector membership is unchanged.
+
 - Each Apply uses a fresh Wayland serial. Merge fields edited since the form baseline with the current compositor state; comparing entire snapshots for equality can indefinitely reject a second Apply after River settles a layout.
 
 - Changing the all-monitor DPI field stages scale and reflowed positions as one batch. Only Apply changes the desktop. Preserve the pre-apply compositor snapshot for the 15-second Keep/Revert trial; closing the window during a trial also requests rollback.

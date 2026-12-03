@@ -61,6 +61,15 @@ fn main() -> Result<(), WdError> {
     }
 
     let state = std::sync::Arc::new(std::sync::Mutex::new(state));
+    if matches!(
+        state.lock().unwrap().output_backend,
+        state::OutputBackend::Wayland
+    ) {
+        let live_state = state.clone();
+        if let Err(e) = compositor::watch(move |heads| ui::update::sync_live(&live_state, heads)) {
+            tracing::warn!("Cannot watch output changes: {e}");
+        }
+    }
 
     app.connect_activate(move |app| {
         tracing::info!("Application activated, creating window");
