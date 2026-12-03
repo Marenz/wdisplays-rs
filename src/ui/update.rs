@@ -26,7 +26,10 @@ const CANVAS_MARGIN: i32 = 40;
 
 /// Updates the UI: checks for changes, recalculates canvas.
 pub fn update_ui(state: &Arc<std::sync::Mutex<WdState>>) {
-    super::app::show_apply(state);
+    if state.lock().unwrap().adjusting_global {
+        return;
+    }
+    show_apply(state);
     update_canvas_size(state);
     queue_canvas_draw(state);
 }
@@ -35,38 +38,157 @@ pub fn update_ui(state: &Arc<std::sync::Mutex<WdState>>) {
 pub fn show_apply(state: &Arc<std::sync::Mutex<WdState>>) {
     let has = has_changes(state);
     let s = state.lock().unwrap();
-    if has {
-        if s.autoapply {
-            drop(s);
-            apply_state(state);
-            return;
-        }
-        if let Some(header_stack) = &s.header_stack {
-            header_stack.set_visible_child_name("apply");
-        }
-        if let Some(spinner) = &s.spinner {
-            spinner.start();
-        }
-    } else {
-        if let Some(header_stack) = &s.header_stack {
-            header_stack.set_visible_child_name("title");
-        }
-        if let Some(spinner) = &s.spinner {
-            spinner.stop();
-        }
+    if let Some(stack) = &s.header_stack {
+        stack.set_visible_child_name(if s.rollback.is_some() {
+            "trial"
+        } else if has {
+            "apply"
+        } else {
+            "title"
+        });
     }
 }
 
 /// Applies the current configuration to the compositor.
-fn apply_state(state: &Arc<std::sync::Mutex<WdState>>) {
-    let mut s = state.lock().unwrap();
-    if s.apply_pending {
-        return;
+pub fn apply_state(state: &Arc<std::sync::Mutex<WdState>>) {
+    use crate::state::{OutputBackend, WdCustomMode};
+    let (backend, before, desired) = {
+        let s = state.lock().unwrap();
+        if s.rollback.is_some() {
+            return;
+        }
+        let Some(forms) = &s.head_forms else { return };
+        let mut desired = s.heads.clone();
+        for f in forms {
+            let h = &mut desired[f.head_index];
+            h.enabled = f.enabled.is_active();
+            if !h.enabled {
+                continue;
+            }
+            h.x = f.pos_x.value_as_int();
+            h.y = f.pos_y.value_as_int();
+            h.scale = f.scale.value();
+            h.transform = f.transform_from_form();
+            let (width, height, refresh) = (
+                f.width.value_as_int(),
+                f.height.value_as_int(),
+                (f.refresh.value() * 1000.).round() as i32,
+            );
+            h.mode = h
+                .modes
+                .iter()
+                .find(|m| (m.width, m.height, m.refresh) == (width, height, refresh))
+                .cloned();
+            h.custom_mode = WdCustomMode {
+                width,
+                height,
+                refresh,
+            };
+        }
+        (s.output_backend, s.heads.clone(), desired)
+    };
+    let result = match backend {
+        OutputBackend::Wayland => crate::compositor::apply(&before, &desired)
+            .map(|old| (old, crate::compositor::snapshot().unwrap_or(desired))),
+        OutputBackend::Demo => Ok((before, desired)),
+        OutputBackend::ReadOnly => Err(anyhow::anyhow!(
+            "Applying changes requires a compositor with wlr-output-management support"
+        )),
+    };
+    match result {
+        Ok((old, heads)) => {
+            let mut s = state.lock().unwrap();
+            s.heads = heads;
+            s.rollback = Some(old);
+            s.trial_id += 1;
+            let id = s.trial_id;
+            s.countdown.as_ref().unwrap().set_text("Reverting in 15s");
+            s.editor.as_ref().unwrap().set_sensitive(false);
+            drop(s);
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
+            let timer_state = state.clone();
+            glib::timeout_add_local(std::time::Duration::from_millis(200), move || {
+                let s = timer_state.lock().unwrap();
+                if s.trial_id != id || s.rollback.is_none() {
+                    return glib::ControlFlow::Break;
+                }
+                let remaining = deadline
+                    .saturating_duration_since(std::time::Instant::now())
+                    .as_secs_f64()
+                    .ceil() as u32;
+                if remaining == 0 {
+                    drop(s);
+                    finish_trial(&timer_state, false);
+                    return glib::ControlFlow::Break;
+                }
+                s.countdown
+                    .as_ref()
+                    .unwrap()
+                    .set_text(&format!("Reverting in {remaining}s"));
+                glib::ControlFlow::Continue
+            });
+            hide_error(state);
+            ui_reset_heads(state);
+        }
+        Err(e) => {
+            tracing::warn!("{e:#}");
+            show_error(state, &format!("{e:#}"));
+        }
     }
-    s.apply_pending = true;
-    // TODO: Wayland apply — collect form values and call wd_apply_state
-    tracing::info!("apply_state called (Wayland apply not yet implemented)");
-    s.apply_pending = false;
+}
+
+pub fn finish_trial(state: &Arc<std::sync::Mutex<WdState>>, keep: bool) -> bool {
+    use crate::state::OutputBackend;
+    let (old, backend) = {
+        let s = state.lock().unwrap();
+        let Some(old) = s.rollback.clone() else {
+            return true;
+        };
+        (old, s.output_backend)
+    };
+    let restored = if keep {
+        None
+    } else if matches!(backend, OutputBackend::Wayland) {
+        let result = crate::compositor::snapshot().and_then(|live| {
+            let targets = live
+                .iter()
+                .map(|h| old.iter().find(|o| o.name == h.name).unwrap_or(h).clone())
+                .collect::<Vec<_>>();
+            crate::compositor::apply(&live, &targets)?;
+            Ok(crate::compositor::snapshot().unwrap_or(targets))
+        });
+        match result {
+            Ok(h) => Some(h),
+            Err(e) => {
+                show_error(
+                    state,
+                    &format!(
+                        "Could not restore the previous layout: {e:#}. Retry Revert or choose Keep."
+                    ),
+                );
+                state
+                    .lock()
+                    .unwrap()
+                    .countdown
+                    .as_ref()
+                    .unwrap()
+                    .set_text("Restore failed");
+                return false;
+            }
+        }
+    } else {
+        Some(old)
+    };
+    let mut s = state.lock().unwrap();
+    s.rollback = None;
+    if let Some(h) = restored {
+        s.heads = h;
+    }
+    s.editor.as_ref().unwrap().set_sensitive(true);
+    drop(s);
+    hide_error(state);
+    ui_reset_heads(state);
+    true
 }
 
 /// Recalculates the canvas size from all enabled heads.
@@ -218,6 +340,9 @@ fn has_changes_unlocked(s: &WdState) -> bool {
         if form.enabled.is_active() != head.enabled {
             return true;
         }
+        if !head.enabled {
+            continue;
+        }
 
         let old_scale = (head.scale * 100.0).round() / 100.0;
         let new_scale = (form.scale.value() * 100.0).round() / 100.0;
@@ -293,7 +418,7 @@ pub fn get_rotate_index(transform: WlOutputTransform) -> usize {
 pub fn ui_reset_heads(state: &Arc<std::sync::Mutex<WdState>>) {
     tracing::debug!("ui_reset_heads: acquiring lock");
     let (stack, heads) = {
-        let s = state.lock().unwrap();
+        let mut s = state.lock().unwrap();
         tracing::debug!(
             "ui_reset_heads: lock acquired, stack={:?}, heads={}",
             s.stack.is_some(),
@@ -303,6 +428,7 @@ pub fn ui_reset_heads(state: &Arc<std::sync::Mutex<WdState>>) {
             Some(s) => s.clone(),
             None => return,
         };
+        s.head_forms = None; // Ignore callbacks during reconstruction.
         (stack, s.heads.clone())
     };
     tracing::debug!("ui_reset_heads: released lock, got {} heads", heads.len());
@@ -352,6 +478,18 @@ pub fn ui_reset_heads(state: &Arc<std::sync::Mutex<WdState>>) {
         let mut s = state.lock().unwrap();
         s.head_forms = Some(new_forms);
     }
+    let (input, value) = {
+        let mut s = state.lock().unwrap();
+        s.adjusting_global = true;
+        (
+            s.all_scale_input.clone(),
+            s.heads.iter().find(|h| h.enabled).map(|h| h.scale),
+        )
+    };
+    if let (Some(input), Some(value)) = (input, value) {
+        input.set_value(value);
+    }
+    state.lock().unwrap().adjusting_global = false;
     update_ui(state);
 }
 

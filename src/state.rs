@@ -262,9 +262,16 @@ pub struct WdPoint {
     pub y: f64,
 }
 
-/// Main application state.
+#[derive(Clone, Copy)]
+pub enum OutputBackend {
+    ReadOnly,
+    Demo,
+    Wayland,
+}
 
+/// Main application state.
 pub struct WdState {
+    pub output_backend: OutputBackend,
     /// List of output heads.
     pub heads: Vec<WdHead>,
     /// List of outputs.
@@ -282,6 +289,12 @@ pub struct WdState {
     /// Zoom level.
     pub zoom: f64,
     pub auto_fit: bool,
+    pub adjusting_global: bool,
+    pub all_scale_input: Option<gtk::SpinButton>,
+    pub rollback: Option<Vec<WdHead>>,
+    pub countdown: Option<gtk::Label>,
+    pub editor: Option<gtk::Paned>,
+    pub trial_id: u64,
     /// Layout coordinate at the center of the preview, independent of zoom.
     pub view_center: WdPoint,
     /// Currently clicked head.
@@ -422,12 +435,19 @@ impl WdState {
             heads: Vec::new(),
             outputs: Vec::new(),
             serial: 0,
+            output_backend: OutputBackend::ReadOnly,
             apply_pending: false,
             autoapply: false,
             capture: false,
             show_overlay: false,
             zoom: constants::DEFAULT_ZOOM,
             auto_fit: true,
+            adjusting_global: false,
+            all_scale_input: None,
+            rollback: None,
+            countdown: None,
+            editor: None,
+            trial_id: 0,
             view_center: WdPoint { x: 0., y: 0. },
             clicked: None,
             click_offset: WdPoint { x: 0.0, y: 0.0 },

@@ -1,6 +1,6 @@
 # wdisplays Rust port
 
-This is a work-in-progress GTK 3 port of wdisplays. `src/compositor.rs` reads the compositor's connector, physical mode, transform and fractional scale directly via `zwlr_output_manager_v1` at startup. GDK is an approximate fallback if the protocol is unavailable. Applying changes through the compositor is not yet implemented.
+This is a work-in-progress GTK 3 port of wdisplays. `src/compositor.rs` reads output state directly via `zwlr_output_manager_v1` and handles native configuration transactions. GDK discovery is an approximate, read-only fallback. Exercise layout changes in demo mode or an isolated compositor rather than applying test changes to a user's desktop.
 
 ## Development
 
@@ -12,6 +12,10 @@ This is a work-in-progress GTK 3 port of wdisplays. `src/compositor.rs` reads th
 - Test: `cargo test`. Lint: `cargo clippy --all-targets`. Format Rust edits with `rustfmt` or `cargo fmt`.
 
 ## Architecture and conventions
+
+- Each Apply uses a fresh Wayland serial. Merge fields edited since the form baseline with the current compositor state; comparing entire snapshots for equality can indefinitely reject a second Apply after River settles a layout.
+
+- Changing the all-monitor DPI field stages scale and reflowed positions as one batch. Only Apply changes the desktop. Preserve the pre-apply compositor snapshot for the 15-second Keep/Revert trial; closing the window during a trial also requests rollback.
 
 - `src/main.rs` initializes GTK and discovers displays. `src/state.rs` owns shared display and widget state; `src/ui/` builds forms, handles signals, and draws the layout preview.
 - GTK signals run synchronously. Take a snapshot from `WdState` and release its mutex before mutating widgets whose handlers also lock state. Setting the mode form's spin buttons under that lock previously hung startup.

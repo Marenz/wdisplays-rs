@@ -19,8 +19,8 @@ unsafe extern "C" {
     fn gtk_layer_set_exclusive_zone(w: *mut gtk::ffi::GtkWindow, zone: i32);
 }
 
+pub const PALETTE: [[u8; 3]; 3] = [[46, 102, 150], [33, 120, 107], [107, 82, 153]];
 pub fn color(index: usize) -> [u8; 3] {
-    const PALETTE: [[u8; 3]; 3] = [[46, 102, 150], [33, 120, 107], [107, 82, 153]];
     PALETTE[index % PALETTE.len()]
 }
 

@@ -40,12 +40,16 @@ fn main() -> Result<(), WdError> {
     state.init_gtk_widgets();
 
     if use_demo {
+        state.output_backend = state::OutputBackend::Demo;
         tracing::info!("Running in demo mode with fake outputs");
         ui::demo::add_demo_outputs(&mut state);
     } else {
         // Detect real monitors via GDK (works on both X11 and Wayland)
         match compositor::snapshot() {
-            Ok(heads) => state.heads = heads,
+            Ok(heads) => {
+                state.output_backend = state::OutputBackend::Wayland;
+                state.heads = heads;
+            }
             Err(err) => {
                 tracing::warn!(
                     "Compositor output query unavailable ({err}); using approximate GTK geometry and integer scales"

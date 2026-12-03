@@ -40,19 +40,34 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
     let spinner = gtk::Spinner::new();
     apply_box.pack_start(&spinner, false, false, 0);
 
-    let apply_btn = gtk::Button::with_label("Apply");
+    let apply_btn = gtk::Button::with_label("Apply changes");
+    apply_btn.set_image(Some(&gtk::Image::from_icon_name(
+        Some("object-select-symbolic"),
+        gtk::IconSize::Button,
+    )));
+    apply_btn.set_always_show_image(true);
+    apply_btn.set_size_request(155, -1);
+    let css = gtk::CssProvider::new();
+    css.load_from_data(
+        b"button {background-image:none;background-color:#ffb042;color:#211403;font-weight:bold;padding:6px 16px;border:2px solid #ffcc80;} button:hover {background-color:#ffc373;}",
+    )
+    .expect("valid Apply button style");
+    apply_btn
+        .style_context()
+        .add_provider(&css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
     apply_btn.style_context().add_class("suggested-action");
     apply_btn.connect_clicked({
         let state = state.clone();
         move |_| {
-            tracing::info!("apply_state called (Wayland apply not yet implemented)");
-            update::ui_reset_heads(&state);
-            show_apply(&state);
+            update::apply_state(&state);
         }
     });
     apply_box.pack_start(&apply_btn, false, false, 0);
 
-    let cancel_btn = gtk::Button::with_label("Cancel");
+    let cancel_btn = gtk::Button::with_label("Revert");
+    cancel_btn.set_tooltip_text(Some(
+        "Discard pending edits and restore the last loaded settings",
+    ));
     let cancel_state = state.clone();
     cancel_btn.connect_clicked(move |_| {
         cancel_changes(&cancel_state);
@@ -60,6 +75,35 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
     apply_box.pack_start(&cancel_btn, false, false, 0);
 
     header_stack.add_titled(&apply_box, "apply", "apply");
+    let trial = gtk::Box::new(Orientation::Horizontal, 8);
+    let keep = gtk::Button::with_label("Keep");
+    let green = gtk::CssProvider::new();
+    green.load_from_data(b"button {background-image:none;background-color:#237a46;color:white;font-weight:bold;padding:6px 18px;}").unwrap();
+    keep.style_context()
+        .add_provider(&green, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    let revert = gtk::Button::with_label("Revert");
+    let countdown = gtk::Label::new(None);
+    let status_css = gtk::CssProvider::new();
+    status_css.load_from_data(b"label {color:#261b09;background-color:#ffce85;border-radius:6px;padding:4px 8px;font-weight:bold;}").unwrap();
+    countdown
+        .style_context()
+        .add_provider(&status_css, gtk::STYLE_PROVIDER_PRIORITY_APPLICATION);
+    keep.connect_clicked({
+        let state = state.clone();
+        move |_| {
+            update::finish_trial(&state, true);
+        }
+    });
+    revert.connect_clicked({
+        let state = state.clone();
+        move |_| {
+            update::finish_trial(&state, false);
+        }
+    });
+    trial.pack_start(&keep, false, false, 0);
+    trial.pack_start(&revert, false, false, 0);
+    trial.pack_start(&countdown, false, false, 0);
+    header_stack.add_named(&trial, "trial");
 
     let headerbar_title_hbox = gtk::Box::new(Orientation::Horizontal, 0);
     headerbar_title_hbox.set_hexpand(true);
@@ -125,6 +169,9 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
     info_label.set_halign(gtk::Align::Start);
     let info_content = info_bar.content_area();
     info_content.pack_start(&info_label, true, true, 0);
+    // The bar opts out of window.show_all(); show its children separately.
+    info_content.show_all();
+    info_label.show();
 
     info_bar.connect_response({
         let info_bar = info_bar.clone();
@@ -201,12 +248,36 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
 
     // Right: Form panel with stack switcher
     let forms_box = gtk::Box::new(Orientation::Vertical, 0);
+    forms_box.pack_start(&super::all_scale::control(state), false, false, 4);
 
     let stack = gtk::Stack::new();
     stack.set_transition_type(StackTransitionType::Crossfade);
 
     let switcher = gtk::StackSwitcher::new();
+    switcher.set_widget_name("monitor-tabs");
+    let mut tab_rules = String::new();
+    for index in 0..crate::identify::PALETTE.len() {
+        let [r, g, b] = crate::identify::color(index);
+        tab_rules.push_str(&format!("#monitor-tabs button:nth-child({}n+{}) {{background-image:none;background-color:rgb({r},{g},{b});color:white;border-bottom:3px solid transparent;}}",crate::identify::PALETTE.len(),index+1));
+    }
+    tab_rules
+        .push_str("#monitor-tabs button:checked {border-bottom-color:white;font-weight:bold;}");
+    let tabs_css = gtk::CssProvider::new();
+    tabs_css
+        .load_from_data(tab_rules.as_bytes())
+        .expect("valid monitor tab styles");
+    if let Some(screen) = gdk::Screen::default() {
+        gtk::StyleContext::add_provider_for_screen(
+            &screen,
+            &tabs_css,
+            gtk::STYLE_PROVIDER_PRIORITY_APPLICATION,
+        );
+    }
     switcher.set_stack(Some(&stack));
+    stack.connect_visible_child_notify({
+        let canvas = draw_area.clone();
+        move |_| canvas.queue_draw()
+    });
 
     // Placeholder page
     let no_outputs = gtk::Label::new(Some(
@@ -231,7 +302,13 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
     window.add(&main_box);
 
     // Connect delete event
-    window.connect_delete_event(|_, _| {
+    let close_state = state.clone();
+    window.connect_delete_event(move |_, _| {
+        if close_state.lock().unwrap().rollback.is_some()
+            && !update::finish_trial(&close_state, false)
+        {
+            return Propagation::Stop;
+        }
         tracing::info!("wdisplays closing");
         Propagation::Proceed
     });
@@ -240,6 +317,8 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
     {
         let mut s = state.lock().unwrap();
         s.header_stack = Some(header_stack);
+        s.countdown = Some(countdown);
+        s.editor = Some(paned);
         s.stack = Some(stack);
         s.scroller = Some(canvas_scroller);
         s.info_bar = Some(info_bar);
@@ -295,21 +374,6 @@ fn create_menu_popover(
     menu_box.set_margin_end(10);
     menu_box.set_margin_top(10);
     menu_box.set_margin_bottom(10);
-
-    let auto_apply_btn = gtk::CheckButton::with_label("_Automatically Apply Changes");
-    auto_apply_btn.set_use_underline(true);
-    auto_apply_btn.connect_toggled({
-        let state = state.clone();
-        move |btn| {
-            let mut s = state.lock().unwrap();
-            s.autoapply = btn.is_active();
-            tracing::debug!(
-                "Auto-apply {}",
-                if s.autoapply { "enabled" } else { "disabled" }
-            );
-        }
-    });
-    menu_box.pack_start(&auto_apply_btn, true, true, 0);
 
     let capture_btn = gtk::CheckButton::with_label("Show Screen Contents");
     capture_btn.connect_toggled({
@@ -372,6 +436,29 @@ fn render_drawing(
             let _ = cr.restore();
         }
     }
+    // Draw selection last, so adjoining or overlapping tiles can't hide the outline.
+    if let Some(selected) = _s
+        .stack
+        .as_ref()
+        .and_then(|s| s.visible_child_name())
+        .and_then(|name| name.parse::<usize>().ok())
+        .and_then(|i| _s.render.heads.iter().find(|h| h.head_index == i))
+    {
+        let w = f64::from(selected.x2 - selected.x1);
+        let h = f64::from(selected.y2 - selected.y1);
+        let line = 4.0_f64.min(w / 2.).min(h / 2.);
+        if line > 0. {
+            cr.set_source_rgb(1., 1., 1.);
+            cr.set_line_width(line);
+            cr.rectangle(
+                f64::from(selected.x1) + line / 2.,
+                f64::from(selected.y1) + line / 2.,
+                w - line,
+                h - line,
+            );
+            let _ = cr.stroke();
+        }
+    }
 }
 
 fn draw_head_rect(
@@ -408,26 +495,12 @@ fn draw_head_rect(
 
 // === Header apply/cancel state ===
 
-pub(super) fn show_apply(state: &Arc<std::sync::Mutex<WdState>>) {
-    let has_changes = update::has_changes(state);
-    let s = state.lock().unwrap();
-    if let Some(header_stack) = &s.header_stack {
-        if has_changes && !s.autoapply {
-            header_stack.set_visible_child_name("apply");
-        } else {
-            header_stack.set_visible_child_name("title");
-        }
-    }
-}
-
 fn cancel_changes(state: &Arc<std::sync::Mutex<WdState>>) {
     update::ui_reset_heads(state);
 }
 
 fn update_ui(state: &Arc<std::sync::Mutex<WdState>>) {
-    show_apply(state);
-    update::update_canvas_size(state);
-    update::queue_canvas_draw(state);
+    update::update_ui(state);
 }
 
 // === Mouse Interaction ===

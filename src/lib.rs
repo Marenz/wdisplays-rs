@@ -5,6 +5,7 @@
 
 #![allow(dead_code)]
 
+mod compositor;
 pub mod error;
 mod identify;
 pub mod protocol;
