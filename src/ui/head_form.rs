@@ -198,49 +198,49 @@ impl HeadForm {
         // Wire callbacks — each triggers update_ui on change
         let state_cb = state.clone();
         enabled.connect_toggled(move |_| {
-            update::update_ui(&state_cb);
+            update::edited(&state_cb);
         });
 
         let state_cb = state.clone();
         scale.connect_value_changed(move |_| {
-            update::update_ui(&state_cb);
+            update::edited(&state_cb);
         });
 
         let state_cb = state.clone();
         pos_x.connect_value_changed(move |_| {
-            update::update_ui(&state_cb);
+            update::edited(&state_cb);
         });
 
         let state_cb = state.clone();
         pos_y.connect_value_changed(move |_| {
-            update::update_ui(&state_cb);
+            update::edited(&state_cb);
         });
 
         let state_cb = state.clone();
         width.connect_value_changed(move |_| {
-            update::update_ui(&state_cb);
+            update::edited(&state_cb);
         });
 
         let state_cb = state.clone();
         height.connect_value_changed(move |_| {
-            update::update_ui(&state_cb);
+            update::edited(&state_cb);
         });
 
         let state_cb = state.clone();
         refresh.connect_value_changed(move |_| {
-            update::update_ui(&state_cb);
+            update::edited(&state_cb);
         });
 
         let state_cb = state.clone();
         flipped.connect_toggled(move |_| {
-            update::update_ui(&state_cb);
+            update::edited(&state_cb);
         });
 
         for rotation in &rotations {
             let state_cb = state.clone();
             rotation.connect_toggled(move |_| {
                 update::hide_error(&state_cb);
-                update::update_ui(&state_cb);
+                update::edited(&state_cb);
             });
         }
 
@@ -266,7 +266,7 @@ impl HeadForm {
             w_clone.set_value(width as f64);
             h_clone.set_value(height as f64);
             r_clone.set_value(refresh as f64 / 1000.0);
-            update::update_ui(&state_for_combo);
+            update::edited(&state_for_combo);
         });
 
         Self {

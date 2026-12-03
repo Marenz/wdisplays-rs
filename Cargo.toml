@@ -20,7 +20,8 @@ path = "src/main.rs"
 
 [dependencies]
 # Wayland protocols (latest)
-wayland-protocols = { version = "0.32", features = ["client"] }
+wayland-protocols = { version = "0.32", features = ["client", "staging"] }
+rustix = { version = "1", features = ["fs", "event"] }
 wayland-backend = "0.3"
 wayland-client = "0.31"
 

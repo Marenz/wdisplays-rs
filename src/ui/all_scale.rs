@@ -106,7 +106,7 @@ pub fn control(state: &Arc<Mutex<WdState>>) -> gtk::Box {
         state.lock().unwrap().adjusting_global = false;
         last_accepted.set(target);
         update::hide_error(&state);
-        update::update_ui(&state);
+        update::edited(&state);
     });
     row
 }

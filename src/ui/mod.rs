@@ -6,6 +6,7 @@
 mod all_scale;
 pub mod app;
 pub mod canvas;
+mod capture;
 pub mod demo;
 pub mod forms;
 pub mod head_form;

@@ -136,6 +136,40 @@ pub fn update_ui(state: &Arc<std::sync::Mutex<WdState>>) {
     queue_canvas_draw(state);
 }
 
+pub fn schedule_apply(state: &Arc<std::sync::Mutex<WdState>>) {
+    let mut s = state.lock().unwrap();
+    if s.adjusting_global {
+        return;
+    }
+    if let Some(timer) = s.apply_timer.take() {
+        timer.remove();
+    }
+    if !s.autoapply || s.rollback.is_some() || s.dragging.is_some() || !has_changes_unlocked(&s) {
+        return;
+    }
+    let weak = Arc::downgrade(state);
+    s.apply_timer = Some(glib::timeout_add_local_once(
+        std::time::Duration::from_secs(1),
+        move || {
+            let Some(state) = weak.upgrade() else { return };
+            let mut s = state.lock().unwrap();
+            s.apply_timer = None;
+            let ready = s.autoapply
+                && s.rollback.is_none()
+                && s.dragging.is_none()
+                && has_changes_unlocked(&s);
+            drop(s);
+            if ready {
+                apply_state(&state);
+            }
+        },
+    ));
+}
+pub fn edited(state: &Arc<std::sync::Mutex<WdState>>) {
+    update_ui(state);
+    schedule_apply(state);
+}
+
 /// Shows the apply button if there are changes, or the title if not.
 pub fn show_apply(state: &Arc<std::sync::Mutex<WdState>>) {
     let has = has_changes(state);
@@ -517,6 +551,13 @@ pub fn get_rotate_index(transform: WlOutputTransform) -> usize {
 /// Creates new form widgets for new heads, updates existing ones,
 /// and removes forms for heads that no longer exist.
 pub fn ui_reset_heads(state: &Arc<std::sync::Mutex<WdState>>) {
+    {
+        let mut s = state.lock().unwrap();
+        s.adjusting_global = true;
+        if let Some(timer) = s.apply_timer.take() {
+            timer.remove();
+        }
+    }
     tracing::debug!("ui_reset_heads: acquiring lock");
     let (stack, heads) = {
         let mut s = state.lock().unwrap();

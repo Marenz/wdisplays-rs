@@ -416,15 +416,40 @@ fn create_menu_popover(
     menu_box.set_margin_bottom(10);
 
     let capture_btn = gtk::CheckButton::with_label("Show Screen Contents");
+    capture_btn.set_sensitive(matches!(
+        state.lock().unwrap().output_backend,
+        crate::state::OutputBackend::Wayland
+    ));
     capture_btn.connect_toggled({
         let state = state.clone();
+        let owner = window.downgrade();
         move |btn| {
-            let mut s = state.lock().unwrap();
-            s.capture = btn.is_active();
-            tracing::debug!("Capture {}", if s.capture { "enabled" } else { "disabled" });
+            super::capture::toggle(&state, btn, owner.upgrade().is_some_and(|w| w.is_active()));
         }
     });
     menu_box.pack_start(&capture_btn, true, true, 0);
+    window.connect_is_active_notify({
+        let state = state.clone();
+        let btn = capture_btn.clone();
+        move |w| super::capture::toggle(&state, &btn, w.is_active())
+    });
+    capture_btn.set_active(capture_btn.is_sensitive());
+    let immediate = gtk::CheckButton::with_label("Apply immediately");
+    immediate.set_tooltip_text(Some(
+        "Apply one second after the last edit. Keep or restore the layout as usual.",
+    ));
+    immediate.set_sensitive(!matches!(
+        state.lock().unwrap().output_backend,
+        crate::state::OutputBackend::ReadOnly
+    ));
+    immediate.connect_toggled({
+        let state = state.clone();
+        move |b| {
+            state.lock().unwrap().autoapply = b.is_active();
+            update::schedule_apply(&state);
+        }
+    });
+    menu_box.pack_start(&immediate, true, true, 0);
 
     let overlay_btn = gtk::Button::with_label("Identify monitors");
     let owner = window.downgrade();
@@ -469,6 +494,19 @@ fn render_drawing(
                 (head.y2 - head.y1) as f64 - 6.,
             );
             cr.clip();
+            if let Some(image) = _s.thumbnails.get(&output.name) {
+                let _ = cr.save();
+                cr.translate(x, y);
+                cr.scale(
+                    f64::from(head.x2 - head.x1) / f64::from(image.width()),
+                    f64::from(head.y2 - head.y1) / f64::from(image.height()),
+                );
+                cr.set_source_pixbuf(image, 0., 0.);
+                let _ = cr.paint();
+                cr.set_source_rgba(0., 0., 0., 0.4);
+                let _ = cr.paint();
+                let _ = cr.restore();
+            }
             cr.set_source_rgb(1., 1., 1.);
             let (w, h) = (f64::from(head.x2 - head.x1), f64::from(head.y2 - head.y1));
             let rot = usize::from(head.queued.rotation) % 4;
@@ -754,9 +792,12 @@ fn handle_button_press(event: &gdk::EventButton, state: &Arc<std::sync::Mutex<Wd
 fn handle_button_release(_event: &gdk::EventButton, state: &Arc<std::sync::Mutex<WdState>>) {
     let mut s = state.lock().unwrap();
     s.panning = false;
-    s.dragging = None;
+    let dragged = s.dragging.take().is_some();
     drop(s);
     update_ui(state);
+    if dragged {
+        update::schedule_apply(state);
+    }
 }
 
 fn handle_motion(

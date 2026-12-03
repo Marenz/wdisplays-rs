@@ -263,11 +263,13 @@ pub struct WdState {
     /// Wayland serial for new resources.
     pub serial: u32,
     /// Whether apply is pending.
-    pub apply_pending: bool,
+    pub apply_timer: Option<glib::SourceId>,
     /// Whether to auto-apply changes.
     pub autoapply: bool,
     /// Whether capture is active.
     pub capture: bool,
+    pub capture_generation: u64,
+    pub thumbnails: std::collections::HashMap<String, gtk::gdk_pixbuf::Pixbuf>,
     /// Whether to show overlay names.
     pub show_overlay: bool,
     /// Zoom level.
@@ -426,9 +428,11 @@ impl WdState {
             outputs: Vec::new(),
             serial: 0,
             output_backend: OutputBackend::ReadOnly,
-            apply_pending: false,
+            apply_timer: None,
             autoapply: false,
             capture: false,
+            capture_generation: 0,
+            thumbnails: Default::default(),
             show_overlay: false,
             zoom: constants::DEFAULT_ZOOM,
             auto_fit: true,
