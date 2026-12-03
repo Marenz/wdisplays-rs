@@ -281,6 +281,9 @@ pub struct WdState {
     pub show_overlay: bool,
     /// Zoom level.
     pub zoom: f64,
+    pub auto_fit: bool,
+    /// Layout coordinate at the center of the preview, independent of zoom.
+    pub view_center: WdPoint,
     /// Currently clicked head.
     pub clicked: Option<WdRenderHeadData>,
     /// Drag offset for click.
@@ -304,7 +307,7 @@ pub struct WdState {
     /// Zoom out button.
     pub zoom_out: Option<gtk::Button>,
     /// Zoom reset button.
-    pub zoom_reset: Option<gtk::Button>,
+    pub zoom_label: Option<gtk::Label>,
     /// Zoom in button.
     pub zoom_in: Option<gtk::Button>,
     /// Overlay widget.
@@ -424,6 +427,8 @@ impl WdState {
             capture: false,
             show_overlay: false,
             zoom: constants::DEFAULT_ZOOM,
+            auto_fit: true,
+            view_center: WdPoint { x: 0., y: 0. },
             clicked: None,
             click_offset: WdPoint { x: 0.0, y: 0.0 },
             panning: false,
@@ -435,7 +440,7 @@ impl WdState {
             canvas: None,
             spinner: None,
             zoom_out: None,
-            zoom_reset: None,
+            zoom_label: None,
             zoom_in: None,
             overlay: None,
             info_bar: None,
@@ -464,7 +469,6 @@ impl WdState {
         self.canvas = Some(gtk::DrawingArea::new());
         self.spinner = Some(gtk::Spinner::new());
         self.zoom_out = Some(gtk::Button::with_label("Zoom Out"));
-        self.zoom_reset = Some(gtk::Button::with_label("Reset"));
         self.zoom_in = Some(gtk::Button::with_label("Zoom In"));
         self.overlay = Some(gtk::Overlay::new());
         self.info_bar = Some(gtk::InfoBar::new());

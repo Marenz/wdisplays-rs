@@ -2,7 +2,9 @@
 
 use gtk::prelude::*;
 
+mod compositor;
 mod error;
+mod identify;
 mod state;
 mod ui;
 
@@ -42,7 +44,15 @@ fn main() -> Result<(), WdError> {
         ui::demo::add_demo_outputs(&mut state);
     } else {
         // Detect real monitors via GDK (works on both X11 and Wayland)
-        detect_monitors(&mut state);
+        match compositor::snapshot() {
+            Ok(heads) => state.heads = heads,
+            Err(err) => {
+                tracing::warn!(
+                    "Compositor output query unavailable ({err}); using approximate GTK geometry and integer scales"
+                );
+                detect_monitors(&mut state);
+            }
+        }
         tracing::info!("Detected {} monitor(s)", state.heads.len());
     }
 
@@ -60,6 +70,9 @@ fn main() -> Result<(), WdError> {
         window.set_application(Some(app));
         window.set_default_size(1200, 800);
         window.show_all();
+        if !use_demo {
+            identify::show(&window, &state);
+        }
         tracing::info!("Window shown");
     });
 
@@ -111,8 +124,8 @@ fn detect_monitors(state: &mut state::WdState) {
         };
 
         let preferred_mode = state::WdMode {
-            width: geom.width(),
-            height: geom.height(),
+            width: geom.width() * monitor.scale_factor(),
+            height: geom.height() * monitor.scale_factor(),
             refresh: if refresh_rate > 0 {
                 refresh_rate
             } else {

@@ -6,6 +6,7 @@
 #![allow(dead_code)]
 
 pub mod error;
+mod identify;
 pub mod protocol;
 pub mod rendering;
 pub mod state;

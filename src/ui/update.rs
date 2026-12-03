@@ -96,10 +96,8 @@ pub fn update_canvas_size(state: &Arc<std::sync::Mutex<WdState>>) {
 
     // Now mutate state
     let mut s = state.lock().unwrap();
-    let mut x_min: i32 = 0;
-    let mut x_max: i32 = 0;
-    let mut y_min: i32 = 0;
-    let mut y_max: i32 = 0;
+    let (mut x_min, mut y_min) = (i32::MAX, i32::MAX);
+    let (mut x_max, mut y_max) = (i32::MIN, i32::MIN);
 
     for (enabled, scale, x_f, y_f, w_f, h_f, rot) in &form_data {
         if !enabled {
@@ -123,15 +121,30 @@ pub fn update_canvas_size(state: &Arc<std::sync::Mutex<WdState>>) {
         y_max = y_max.max(y2);
     }
 
-    if s.dragging.is_none() {
-        s.render.x_origin = ((x_min as f64 * s.zoom).floor() as i32) - CANVAS_MARGIN;
-        s.render.y_origin = ((y_min as f64 * s.zoom).floor() as i32) - CANVAS_MARGIN;
+    if x_min > x_max {
+        (x_min, y_min, x_max, y_max) = (0, 0, 1, 1);
+    }
+    let (w, h) = ((x_max - x_min).max(1) as f64, (y_max - y_min).max(1) as f64);
+    if s.dragging.is_none()
+        && let Some(sw) = &s.scroller
+    {
+        let (vw, vh) = (sw.allocated_width() as f64, sw.allocated_height() as f64);
+        const MARGIN_FRACTION: f64 = 0.20;
+        if vw > 1. && vh > 1. {
+            if s.auto_fit {
+                s.zoom = (vw / w).min(vh / h) * (1. - 2. * MARGIN_FRACTION);
+                s.view_center.x = x_min as f64 + w / 2.;
+                s.view_center.y = y_min as f64 + h / 2.;
+            }
+            s.render.x_origin = (s.view_center.x * s.zoom - vw / 2.).round() as i32;
+            s.render.y_origin = (s.view_center.y * s.zoom - vh / 2.).round() as i32;
+        }
     }
     s.render.width = ((x_max - x_min) as f64 * s.zoom).ceil() as i32 + CANVAS_MARGIN * 2;
     s.render.height = ((y_max - y_min) as f64 * s.zoom).ceil() as i32 + CANVAS_MARGIN * 2;
 
     if let Some(canvas) = &s.canvas {
-        canvas.set_size_request(s.render.width, s.render.height);
+        canvas.set_size_request(1, 1);
     }
     update_zoom_label(&s);
 }
@@ -174,8 +187,12 @@ fn update_scroll_size(s: &mut WdState) {
 
 /// Updates the zoom reset button label.
 pub fn update_zoom_label(s: &WdState) {
-    if let Some(btn) = &s.zoom_reset {
-        btn.set_label(&format!("{:.0}%", s.zoom * 100.0));
+    if let Some(label) = &s.zoom_label {
+        let prefix = if s.auto_fit { "Fit · " } else { "" };
+        let text = format!("{prefix}{:.0}%", s.zoom * 100.0);
+        if label.text().as_str() != text {
+            label.set_text(&text);
+        }
     }
 }
 

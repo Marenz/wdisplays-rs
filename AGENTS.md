@@ -1,8 +1,10 @@
 # wdisplays Rust port
 
-This is a work-in-progress GTK 3 port of wdisplays. The UI can discover real monitors through GDK; applying changes through the compositor is not yet implemented. See `PLAN.md` for feature status.
+This is a work-in-progress GTK 3 port of wdisplays. `src/compositor.rs` reads the compositor's connector, physical mode, transform and fractional scale directly via `zwlr_output_manager_v1` at startup. GDK is an approximate fallback if the protocol is unavailable. Applying changes through the compositor is not yet implemented.
 
 ## Development
+
+- Physical monitor identification uses GTK 3's `libgtk-layer-shell.so.0` runtime and the compositor's layer-shell protocol. Use the same GDK monitor for the connector label and layer surface placement.
 
 - Rust 1.92+ and `pkg-config` with GTK 3 development libraries (including GLib, Pango and Cairo). Wayland crates handle protocol bindings; `gl` and `glutin` support the planned OpenGL renderer.
 - Build: `cargo build --locked` with a local `Cargo.lock`, or `cargo build` if starting from a fresh checkout (the lockfile is ignored).

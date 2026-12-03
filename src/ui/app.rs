@@ -75,8 +75,11 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
         move |_| zoom_out(&state)
     });
 
-    let zoom_reset_btn = gtk::Button::with_label("100%");
-    zoom_reset_btn.set_tooltip_text(Some("Reset Zoom"));
+    let zoom_reset_btn = gtk::Button::new();
+    let zoom_label = gtk::Label::new(None);
+    zoom_label.set_width_chars(10);
+    zoom_reset_btn.add(&zoom_label);
+    zoom_reset_btn.set_tooltip_text(Some("Fit all monitors to the preview"));
     zoom_reset_btn.connect_clicked({
         let state = state.clone();
         move |_| zoom_reset(&state)
@@ -101,7 +104,7 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
     let menu_button = gtk::MenuButton::new();
     let menu_icon = gtk::Image::from_icon_name(Some("open-menu-symbolic"), gtk::IconSize::Button);
     menu_button.add(&menu_icon);
-    let menu_popover = create_menu_popover(state);
+    let menu_popover = create_menu_popover(state, &window);
     menu_button.set_popover(Some(&menu_popover));
     headerbar.pack_end(&menu_button);
 
@@ -150,7 +153,8 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
         gtk::gdk::EventMask::BUTTON_PRESS_MASK
             | gtk::gdk::EventMask::BUTTON_RELEASE_MASK
             | gtk::gdk::EventMask::POINTER_MOTION_MASK
-            | gtk::gdk::EventMask::SCROLL_MASK,
+            | gtk::gdk::EventMask::SCROLL_MASK
+            | gtk::gdk::EventMask::SMOOTH_SCROLL_MASK,
     );
     draw_area.connect_draw({
         let state = state.clone();
@@ -182,13 +186,16 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
     });
     draw_area.connect_scroll_event({
         let state = state.clone();
-        move |_area, event| {
-            handle_scroll(event, &state);
-            Propagation::Proceed
-        }
+        move |_area, event| handle_scroll(event, &state)
     });
 
     canvas_scroller.add(&draw_area);
+    canvas_scroller.connect_size_allocate({
+        let state = state.clone();
+        move |_, _| {
+            update_ui(&state);
+        }
+    });
 
     paned.pack1(&canvas_scroller, true, true);
 
@@ -238,7 +245,8 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
         s.info_bar = Some(info_bar);
         s.info_label = Some(info_label);
         s.zoom_out = Some(zoom_out_btn);
-        s.zoom_reset = Some(zoom_reset_btn);
+        s.zoom_label = Some(zoom_label);
+        update::update_zoom_label(&s);
         s.zoom_in = Some(zoom_in_btn);
         s.menu_button = Some(menu_button);
         s.canvas = Some(draw_area.upcast());
@@ -253,26 +261,35 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
 
 fn zoom_out(state: &Arc<std::sync::Mutex<WdState>>) {
     let mut s = state.lock().unwrap();
-    s.zoom = (s.zoom / 0.75).min(1000.0);
+    s.auto_fit = false;
+    s.zoom = (s.zoom * 0.8).max(0.001);
     tracing::debug!("Zoom out: {:.0}%", s.zoom * 100.0);
-    // TODO: update zoom_reset label and re-render
+    drop(s);
+    update_ui(state);
 }
 
 fn zoom_in(state: &Arc<std::sync::Mutex<WdState>>) {
     let mut s = state.lock().unwrap();
-    s.zoom = (s.zoom * 0.75).max(0.001);
+    s.auto_fit = false;
+    s.zoom = (s.zoom * 1.25).min(10.0);
     tracing::debug!("Zoom in: {:.0}%", s.zoom * 100.0);
+    drop(s);
+    update_ui(state);
 }
 
 fn zoom_reset(state: &Arc<std::sync::Mutex<WdState>>) {
     let mut s = state.lock().unwrap();
-    s.zoom = 0.1; // DEFAULT_ZOOM from original
-    tracing::debug!("Zoom reset: {:.0}%", s.zoom * 100.0);
+    s.auto_fit = true;
+    drop(s);
+    update_ui(state);
 }
 
 // === Menu ===
 
-fn create_menu_popover(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Popover {
+fn create_menu_popover(
+    state: &Arc<std::sync::Mutex<WdState>>,
+    window: &gtk::Window,
+) -> gtk::Popover {
     let menu_box = gtk::Box::new(Orientation::Vertical, 6);
     menu_box.set_margin_start(10);
     menu_box.set_margin_end(10);
@@ -305,22 +322,19 @@ fn create_menu_popover(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Popover {
     });
     menu_box.pack_start(&capture_btn, true, true, 0);
 
-    let overlay_btn = gtk::CheckButton::with_label("Overlay Screen Names");
-    overlay_btn.connect_toggled({
-        let state = state.clone();
-        move |btn| {
-            let mut s = state.lock().unwrap();
-            s.show_overlay = btn.is_active();
-            tracing::debug!(
-                "Overlay {}",
-                if s.show_overlay { "shown" } else { "hidden" }
-            );
+    let overlay_btn = gtk::Button::with_label("Identify monitors");
+    let owner = window.downgrade();
+    let identify_state = state.clone();
+    overlay_btn.connect_clicked(move |_| {
+        if let Some(window) = owner.upgrade() {
+            crate::identify::show(&window, &identify_state);
         }
     });
     menu_box.pack_start(&overlay_btn, true, true, 0);
 
     let popover = gtk::Popover::new(None::<&gtk::Widget>);
     popover.add(&menu_box);
+    menu_box.show_all();
     popover
 }
 
@@ -365,11 +379,7 @@ fn draw_head_rect(
     render: &crate::state::WdRenderHeadData,
     render_data: &crate::state::WdRenderData,
 ) {
-    let fg = [
-        [0.18, 0.40, 0.59, 1.],
-        [0.13, 0.47, 0.42, 1.],
-        [0.42, 0.32, 0.60, 1.],
-    ][render.head_index % 3];
+    let [r, g, b] = crate::identify::color(render.head_index).map(|c| f64::from(c) / 255.);
     let border = &render_data.border_color;
 
     let x1 = render.x1 as f64;
@@ -380,7 +390,7 @@ fn draw_head_rect(
     let h = y2 - y1;
 
     // Fill rectangle
-    let _ = cr.set_source_rgba(fg[0] as f64, fg[1] as f64, fg[2] as f64, fg[3] as f64);
+    cr.set_source_rgb(r, g, b);
     let _ = cr.rectangle(x1, y1, w, h);
     let _ = cr.fill();
 
@@ -522,6 +532,8 @@ fn handle_button_release(_event: &gdk::EventButton, state: &Arc<std::sync::Mutex
     let mut s = state.lock().unwrap();
     s.panning = false;
     s.dragging = None;
+    drop(s);
+    update_ui(state);
 }
 
 fn handle_motion(
@@ -531,6 +543,18 @@ fn handle_motion(
     let (x, y) = event.position();
 
     // Drag mode: reposition a head
+    {
+        let mut s = state.lock().unwrap();
+        if s.panning {
+            s.auto_fit = false;
+            s.view_center.x -= (x - s.pan_last.x) / s.zoom;
+            s.view_center.y -= (y - s.pan_last.y) / s.zoom;
+            s.pan_last = WdPoint { x, y };
+            drop(s);
+            update_ui(state);
+            return glib::Propagation::Stop;
+        }
+    }
     {
         let (render_idx, click_offset) = {
             let s = state.lock().unwrap();
@@ -588,49 +612,22 @@ fn handle_motion(
         update::queue_canvas_draw(state);
     }
 
-    // Panning mode
-    let (state_x, state_y) = {
-        let s = state.lock().unwrap();
-        if !s.panning {
-            return glib::Propagation::Proceed;
-        }
-        (s.pan_last.x, s.pan_last.y)
-    };
-
-    let dx = x - state_x;
-    let dy = y - state_y;
-
-    if dx.abs() > 0.1 || dy.abs() > 0.1 {
-        let s = state.lock().unwrap();
-        if let Some(scroller) = &s.scroller {
-            let h_adj = scroller.hadjustment();
-            let v_adj = scroller.vadjustment();
-            let new_h = (h_adj.value() - dx).max(0.0);
-            let new_v = (v_adj.value() - dy).max(0.0);
-            h_adj.set_value(new_h);
-            v_adj.set_value(new_v);
-        }
-    }
-
-    let mut s = state.lock().unwrap();
-    s.pan_last = WdPoint { x, y };
     glib::Propagation::Proceed
 }
 
-fn handle_scroll(event: &gdk::EventScroll, state: &Arc<std::sync::Mutex<WdState>>) {
-    let mut s = state.lock().unwrap();
-
-    // Ctrl+scroll or wheel scroll: zoom
-    let (dx, dy) = event.delta();
-    if event.state().contains(gdk::ModifierType::CONTROL_MASK)
-        || (dx.abs() > 0.01 || dy.abs() > 0.01)
-    {
-        let delta = if dx > 0.0 || dy > 0.0 { 1.25 } else { 0.8 };
-        s.zoom *= delta;
-        s.zoom = s.zoom.max(0.001).min(1000.0);
-        update::update_zoom_label(&s);
+fn handle_scroll(event: &gdk::EventScroll, state: &Arc<std::sync::Mutex<WdState>>) -> Propagation {
+    let steps = match event.direction() {
+        gdk::ScrollDirection::Up => 1.0,
+        gdk::ScrollDirection::Down => -1.0,
+        gdk::ScrollDirection::Smooth => -event.delta().1,
+        _ => return Propagation::Proceed,
+    };
+    if steps != 0.0 {
+        let mut s = state.lock().unwrap();
+        s.auto_fit = false;
+        s.zoom = (s.zoom * 1.25_f64.powf(steps)).clamp(0.001, 10.0);
         drop(s);
-        update::update_canvas_size(state);
-        update::queue_canvas_draw(state);
+        update_ui(state);
     }
+    Propagation::Stop
 }
