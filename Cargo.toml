@@ -1,11 +1,11 @@
 [package]
 name = "wdisplays"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2024"
 authors = ["cyclopsian", "emersion", "wdisplays contributors"]
-license = "MIT"
+license = "GPL-3.0-or-later"
 description = "A graphical application for configuring displays in Wayland compositors"
-repository = "https://github.com/swaywm/wdisplays"
+repository = "https://github.com/Marenz/wdisplays-rs"
 keywords = ["wayland", "gtk", "display", "monitor", "configuration"]
 categories = ["gui", "multimedia::graphics"]
 rust-version = "1.92"
