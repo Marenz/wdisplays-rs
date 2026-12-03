@@ -5,7 +5,6 @@
 
 use std::fmt;
 use std::os::fd::RawFd;
-use std::sync::{Arc, Mutex};
 
 /// Maximum number of outputs we track.
 const HEADS_MAX: usize = 64;
@@ -163,6 +162,7 @@ impl Default for WdCustomMode {
 /// Main rendering data for an output head.
 #[derive(Debug, Default, Clone)]
 pub struct WdRenderHeadData {
+    pub head_index: usize,
     /// When this data was last updated (microseconds since epoch).
     pub updated_at: u64,
     /// When hover effect started.
@@ -264,7 +264,6 @@ pub struct WdPoint {
 
 /// Main application state.
 
-#[derive(Debug, Clone)]
 pub struct WdState {
     /// List of output heads.
     pub heads: Vec<WdHead>,
@@ -288,6 +287,8 @@ pub struct WdState {
     pub click_offset: WdPoint,
     /// Whether panning is active.
     pub panning: bool,
+    /// Dragging a head for reposition (render_idx, world_offset).
+    pub dragging: Option<(usize, WdPoint)>,
     /// Last pan position.
     pub pan_last: WdPoint,
     /// GTK header stack.
@@ -296,8 +297,8 @@ pub struct WdState {
     pub stack: Option<gtk::Stack>,
     /// Scrolled window for the canvas.
     pub scroller: Option<gtk::ScrolledWindow>,
-    /// GL canvas for rendering.
-    pub canvas: Option<gtk::GLArea>,
+    /// Canvas drawing area for rendering output previews.
+    pub canvas: Option<gtk::DrawingArea>,
     /// Spinner for apply state.
     pub spinner: Option<gtk::Spinner>,
     /// Zoom out button.
@@ -314,6 +315,8 @@ pub struct WdState {
     pub info_label: Option<gtk::Label>,
     /// Menu button.
     pub menu_button: Option<gtk::MenuButton>,
+    /// Head form widgets (one per head in self.heads).
+    pub head_forms: Option<Vec<crate::ui::head_form::HeadForm>>,
     /// Grab cursor.
     pub grab_cursor: Option<String>,
     /// Grabbing cursor.
@@ -339,8 +342,6 @@ pub struct WdGlData {
 /// Head (individual display area with metadata).
 #[derive(Debug, Clone)]
 pub struct WdHead {
-    /// Parent state.
-    pub state: Option<Arc<Mutex<WdState>>>,
     /// Parent output.
     pub output: Option<WdOutput>,
     /// Rendering data.
@@ -378,7 +379,6 @@ pub struct WdHead {
 impl Default for WdHead {
     fn default() -> Self {
         Self {
-            state: None,
             output: None,
             render: None,
             surface: None,
@@ -427,6 +427,7 @@ impl WdState {
             clicked: None,
             click_offset: WdPoint { x: 0.0, y: 0.0 },
             panning: false,
+            dragging: None,
             pan_last: WdPoint { x: 0.0, y: 0.0 },
             header_stack: None,
             stack: None,
@@ -440,6 +441,7 @@ impl WdState {
             info_bar: None,
             info_label: None,
             menu_button: None,
+            head_forms: None,
             grab_cursor: None,
             grabbing_cursor: None,
             move_cursor: None,
@@ -459,7 +461,7 @@ impl WdState {
             None::<&gtk::Adjustment>,
             None::<&gtk::Adjustment>,
         ));
-        self.canvas = Some(gtk::GLArea::new());
+        self.canvas = Some(gtk::DrawingArea::new());
         self.spinner = Some(gtk::Spinner::new());
         self.zoom_out = Some(gtk::Button::with_label("Zoom Out"));
         self.zoom_reset = Some(gtk::Button::with_label("Reset"));
@@ -473,11 +475,8 @@ impl WdState {
 
 impl WdHead {
     /// Creates a new head.
-    pub fn new(state: Option<Arc<Mutex<WdState>>>) -> Self {
-        Self {
-            state,
-            ..Default::default()
-        }
+    pub fn new() -> Self {
+        Self::default()
     }
 }
 

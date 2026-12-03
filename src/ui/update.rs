@@ -5,8 +5,9 @@
 
 use gtk::prelude::*;
 use std::sync::Arc;
+use tracing;
 
-use crate::state::{WdHead, WdState, WlOutputTransform};
+use crate::state::{WdState, WlOutputTransform};
 use crate::ui::head_form::HeadForm;
 
 /// All head fields mask.
@@ -20,66 +21,241 @@ pub const WD_FIELD_POSITION: u32 = 1 << 5;
 pub const WD_FIELD_MODE: u32 = 1 << 6;
 pub const WD_FIELD_TRANSFORM: u32 = 1 << 7;
 
-/// Updates the UI stack to reflect current heads.
-///
-/// Creates new form widgets for new heads, updates existing ones,
-/// and removes forms for heads that no longer exist.
-pub fn ui_reset_heads(state: &Arc<std::sync::Mutex<WdState>>) {
+/// Canvas margin in logical pixels.
+const CANVAS_MARGIN: i32 = 40;
+
+/// Updates the UI: checks for changes, recalculates canvas.
+pub fn update_ui(state: &Arc<std::sync::Mutex<WdState>>) {
+    super::app::show_apply(state);
+    update_canvas_size(state);
+    queue_canvas_draw(state);
+}
+
+/// Shows the apply button if there are changes, or the title if not.
+pub fn show_apply(state: &Arc<std::sync::Mutex<WdState>>) {
+    let has = has_changes(state);
     let s = state.lock().unwrap();
-    let stack = match &s.stack {
-        Some(s) => s.clone(),
-        None => return,
-    };
-
-    // Remove placeholder if it exists
-    if let Some(child) = stack.child_by_name("no-outputs") {
-        stack.remove(&child);
-    }
-
-    // Count existing form pages
-    let mut existing_pages: Vec<(String, gtk::Widget)> = Vec::new();
-    // We track page names to know which heads we've created forms for
-
-    let heads = s.heads.clone();
-    for (i, head) in heads.iter().enumerate() {
-        let page_name = format!("{}", i);
-
-        // Check if page already exists
-        if let Some(existing) = stack.child_by_name(&page_name) {
-            // Update existing form - but we need to store head references
-            // For now, just skip; full implementation will track heads per form
-            continue;
+    if has {
+        if s.autoapply {
+            drop(s);
+            apply_state(state);
+            return;
         }
-
-        // Create new form for this head
-        let form = HeadForm::new();
-        form.update_from_head(head, WD_FIELDS_ALL);
-        form.form.show_all();
-
-        stack.add_titled(&form.form, &page_name, &head.name);
-    }
-
-    // If no heads, show placeholder
-    if heads.is_empty() {
-        let no_outputs = gtk::Label::new(Some(
-            "No outputs connected.\n\nConnect a display to configure it.",
-        ));
-        no_outputs.set_margin(20);
-        no_outputs.set_wrap(true);
-        stack.add_titled(&no_outputs, "no-outputs", "No Outputs");
+        if let Some(header_stack) = &s.header_stack {
+            header_stack.set_visible_child_name("apply");
+        }
+        if let Some(spinner) = &s.spinner {
+            spinner.start();
+        }
+    } else {
+        if let Some(header_stack) = &s.header_stack {
+            header_stack.set_visible_child_name("title");
+        }
+        if let Some(spinner) = &s.spinner {
+            spinner.stop();
+        }
     }
 }
 
-/// Updates a specific head's form fields.
-pub fn ui_reset_head(head: &WdHead, fields: u32, state: &Arc<std::sync::Mutex<WdState>>) {
-    let _ = (head, fields, state);
-    // TODO: Find form by head pointer and update specific fields
+/// Applies the current configuration to the compositor.
+fn apply_state(state: &Arc<std::sync::Mutex<WdState>>) {
+    let mut s = state.lock().unwrap();
+    if s.apply_pending {
+        return;
+    }
+    s.apply_pending = true;
+    // TODO: Wayland apply — collect form values and call wd_apply_state
+    tracing::info!("apply_state called (Wayland apply not yet implemented)");
+    s.apply_pending = false;
+}
+
+/// Recalculates the canvas size from all enabled heads.
+pub fn update_canvas_size(state: &Arc<std::sync::Mutex<WdState>>) {
+    // Read form values first (immutable borrow)
+    let form_data: Vec<(bool, f64, f64, f64, f64, f64, usize)> = {
+        let s = state.lock().unwrap();
+        let forms = match &s.head_forms {
+            Some(f) => f,
+            None => return,
+        };
+        forms
+            .iter()
+            .map(|f| {
+                (
+                    f.enabled.is_active(),
+                    f.scale.value(),
+                    f.pos_x.value(),
+                    f.pos_y.value(),
+                    f.width.value(),
+                    f.height.value(),
+                    f.rotation_index(),
+                )
+            })
+            .collect()
+    };
+
+    // Now mutate state
+    let mut s = state.lock().unwrap();
+    let mut x_min: i32 = 0;
+    let mut x_max: i32 = 0;
+    let mut y_min: i32 = 0;
+    let mut y_max: i32 = 0;
+
+    for (enabled, scale, x_f, y_f, w_f, h_f, rot) in &form_data {
+        if !enabled {
+            continue;
+        }
+        let x = *x_f as i32;
+        let y = *y_f as i32;
+        let mut w = *w_f as i32;
+        let mut h = *h_f as i32;
+        if *scale <= 0.0 {
+            continue;
+        }
+        if *rot == 1 || *rot == 3 {
+            std::mem::swap(&mut w, &mut h);
+        }
+        let x2 = x + (w as f64 / scale) as i32;
+        let y2 = y + (h as f64 / scale) as i32;
+        x_min = x_min.min(x);
+        x_max = x_max.max(x2);
+        y_min = y_min.min(y);
+        y_max = y_max.max(y2);
+    }
+
+    if s.dragging.is_none() {
+        s.render.x_origin = ((x_min as f64 * s.zoom).floor() as i32) - CANVAS_MARGIN;
+        s.render.y_origin = ((y_min as f64 * s.zoom).floor() as i32) - CANVAS_MARGIN;
+    }
+    s.render.width = ((x_max - x_min) as f64 * s.zoom).ceil() as i32 + CANVAS_MARGIN * 2;
+    s.render.height = ((y_max - y_min) as f64 * s.zoom).ceil() as i32 + CANVAS_MARGIN * 2;
+
+    if let Some(canvas) = &s.canvas {
+        canvas.set_size_request(s.render.width, s.render.height);
+    }
+    update_zoom_label(&s);
+}
+
+/// Updates scroll adjustment sizes.
+fn update_scroll_size(s: &mut WdState) {
+    let scroller = match &s.scroller {
+        Some(sw) => sw.clone(),
+        None => return,
+    };
+
+    let h_adj = scroller.hadjustment();
+    let v_adj = scroller.vadjustment();
+
+    let viewport_width = scroller.allocated_width();
+    let viewport_height = scroller.allocated_height();
+    s.render.viewport_width = viewport_width.max(1) as usize;
+    s.render.viewport_height = viewport_height.max(1) as usize;
+
+    let scroll_x_upper = s.render.width.max(0);
+    let scroll_y_upper = s.render.height.max(0);
+
+    h_adj.set_upper(scroll_x_upper as f64);
+    v_adj.set_upper(scroll_y_upper as f64);
+    h_adj.set_page_size(viewport_width as f64);
+    v_adj.set_page_size(viewport_height as f64);
+    h_adj.set_page_increment(viewport_width as f64);
+    v_adj.set_page_increment(viewport_height as f64);
+    h_adj.set_step_increment(viewport_width as f64 / 10.0);
+    v_adj.set_step_increment(viewport_height as f64 / 10.0);
+
+    let x = h_adj.value().min(scroll_x_upper as f64);
+    let y = v_adj.value().min(scroll_y_upper as f64);
+    h_adj.set_value(x);
+    v_adj.set_value(y);
+
+    s.render.scroll_x = x as i32;
+    s.render.scroll_y = y as i32;
+}
+
+/// Updates the zoom reset button label.
+pub fn update_zoom_label(s: &WdState) {
+    if let Some(btn) = &s.zoom_reset {
+        btn.set_label(&format!("{:.0}%", s.zoom * 100.0));
+    }
 }
 
 /// Checks if any form values differ from the current head state.
 pub fn has_changes(state: &Arc<std::sync::Mutex<WdState>>) -> bool {
-    // TODO: Compare form values against head state
-    let _ = state;
+    let s = state.lock().unwrap();
+    has_changes_unlocked(&s)
+}
+
+fn has_changes_unlocked(s: &WdState) -> bool {
+    let head_forms = match &s.head_forms {
+        Some(forms) => forms,
+        None => return false,
+    };
+
+    for form in head_forms {
+        let head_idx = form.head_index;
+        let head = match s.heads.get(head_idx) {
+            Some(h) => h,
+            None => continue,
+        };
+
+        if form.enabled.is_active() != head.enabled {
+            return true;
+        }
+
+        let old_scale = (head.scale * 100.0).round() / 100.0;
+        let new_scale = (form.scale.value() * 100.0).round() / 100.0;
+        if (old_scale - new_scale).abs() > f64::EPSILON {
+            return true;
+        }
+
+        if form.pos_x.value() as i32 != head.x {
+            return true;
+        }
+        if form.pos_y.value() as i32 != head.y {
+            return true;
+        }
+
+        let w = head
+            .mode
+            .as_ref()
+            .map_or(head.custom_mode.width, |m| m.width);
+        if form.width.value() as i32 != w {
+            return true;
+        }
+
+        let h = head
+            .mode
+            .as_ref()
+            .map_or(head.custom_mode.height, |m| m.height);
+        if form.height.value() as i32 != h {
+            return true;
+        }
+
+        let r = head
+            .mode
+            .as_ref()
+            .map_or(head.custom_mode.refresh, |m| m.refresh);
+        if (form.refresh.value() - r as f64 / 1000.0).abs() > 0.001 {
+            return true;
+        }
+
+        let rot_idx = form.rotation_index();
+        if rot_idx != get_rotate_index(head.transform) {
+            return true;
+        }
+
+        let flipped = form.flipped.is_active();
+        let head_flipped = matches!(
+            head.transform,
+            WlOutputTransform::Flipped
+                | WlOutputTransform::FlippedRotate90
+                | WlOutputTransform::FlippedRotate180
+                | WlOutputTransform::FlippedRotate270
+        );
+        if flipped != head_flipped {
+            return true;
+        }
+    }
     false
 }
 
@@ -90,6 +266,178 @@ pub fn get_rotate_index(transform: WlOutputTransform) -> usize {
         WlOutputTransform::Rotate180 | WlOutputTransform::FlippedRotate180 => 2,
         WlOutputTransform::Rotate270 | WlOutputTransform::FlippedRotate270 => 3,
         _ => 0,
+    }
+}
+
+/// Updates the UI stack to reflect current heads.
+///
+/// Creates new form widgets for new heads, updates existing ones,
+/// and removes forms for heads that no longer exist.
+pub fn ui_reset_heads(state: &Arc<std::sync::Mutex<WdState>>) {
+    tracing::debug!("ui_reset_heads: acquiring lock");
+    let (stack, heads) = {
+        let s = state.lock().unwrap();
+        tracing::debug!(
+            "ui_reset_heads: lock acquired, stack={:?}, heads={}",
+            s.stack.is_some(),
+            s.heads.len()
+        );
+        let stack = match &s.stack {
+            Some(s) => s.clone(),
+            None => return,
+        };
+        (stack, s.heads.clone())
+    };
+    tracing::debug!("ui_reset_heads: released lock, got {} heads", heads.len());
+
+    // Remove placeholder if it exists
+    if let Some(child) = stack.child_by_name("no-outputs") {
+        stack.remove(&child);
+    }
+
+    // Remove all existing pages
+    let children: Vec<gtk::Widget> = stack.children();
+    for child in children {
+        stack.remove(&child);
+    }
+
+    // Create new forms for each head
+    let mut new_forms = Vec::new();
+    for (i, head) in heads.iter().enumerate() {
+        tracing::debug!("Creating form for head {}", i);
+        let form = HeadForm::new(i, state);
+        tracing::debug!("Updating form {} from head", i);
+        form.update_from_head(head, WD_FIELDS_ALL);
+        tracing::debug!("Showing form {}", i);
+        form.form.show_all();
+        tracing::debug!("Adding form {} to stack", i);
+
+        let page_name = format!("{}", i);
+        stack.add_titled(&form.form, &page_name, &head.name);
+
+        new_forms.push(form);
+    }
+
+    tracing::debug!("All {} forms created and added to stack", new_forms.len());
+
+    // If no heads, show placeholder
+    if heads.is_empty() {
+        let no_outputs = gtk::Label::new(Some(
+            "No outputs connected.\n\nConnect a display to configure it.",
+        ));
+        no_outputs.set_margin(20);
+        no_outputs.set_wrap(true);
+        stack.add_titled(&no_outputs, "no-outputs", "No Outputs");
+    }
+
+    // Store forms in state
+    {
+        let mut s = state.lock().unwrap();
+        s.head_forms = Some(new_forms);
+    }
+    update_ui(state);
+}
+
+/// Updates a specific head's form fields.
+pub fn ui_reset_head(head_index: usize, fields: u32, state: &Arc<std::sync::Mutex<WdState>>) {
+    let head = {
+        let s = state.lock().unwrap();
+        match s.heads.get(head_index) {
+            Some(h) => h.clone(),
+            None => return,
+        }
+    };
+
+    let mut s = state.lock().unwrap();
+    let form = match s.head_forms.as_mut().and_then(|f| f.get_mut(head_index)) {
+        Some(f) => f,
+        None => return,
+    };
+    // Need to temporarily take head_forms out to avoid borrow conflict
+    // update_from_head only reads from head and writes to form widgets,
+    // so this is safe.
+    form.update_from_head(&head, fields);
+    form.update_sensitivity();
+}
+
+/// Queues a canvas redraw by computing head positions from form values.
+pub fn queue_canvas_draw(state: &Arc<std::sync::Mutex<WdState>>) {
+    // Read form values first (immutable borrow of forms)
+    let form_data: Vec<(bool, f64, f64, f64, f64, f64, usize, bool)> = {
+        let s = state.lock().unwrap();
+        let forms = match &s.head_forms {
+            Some(f) => f,
+            None => return,
+        };
+        forms
+            .iter()
+            .map(|f| {
+                (
+                    f.enabled.is_active(),
+                    f.pos_x.value(),
+                    f.pos_y.value(),
+                    f.width.value(),
+                    f.height.value(),
+                    f.scale.value(),
+                    f.rotation_index(),
+                    f.flipped.is_active(),
+                )
+            })
+            .collect()
+    };
+
+    // Now mutate state
+    let mut s = state.lock().unwrap();
+    s.render.fg_color = [0.0, 0.0, 0.0, 1.0];
+    s.render.bg_color = [0.09, 0.12, 0.16, 1.0];
+    s.render.border_color = [0.5, 0.5, 0.5, 1.0];
+    s.render.selection_color = [0.26, 0.52, 0.96, 1.0];
+
+    s.render.heads.clear();
+
+    for (head_index, (enabled, pos_x, pos_y, w_f, h_f, scale, rot, flipped)) in
+        form_data.iter().enumerate()
+    {
+        if !enabled {
+            continue;
+        }
+        let x = *pos_x;
+        let y = *pos_y;
+        let mut w = *w_f as i32;
+        let mut h = *h_f as i32;
+        if *scale <= 0.0 {
+            continue;
+        }
+
+        if *rot == 1 || *rot == 3 {
+            std::mem::swap(&mut w, &mut h);
+        }
+
+        let x1 =
+            ((x * s.zoom) - s.render.scroll_x as f64 - s.render.x_origin as f64).floor() as f32;
+        let y1 =
+            ((y * s.zoom) - s.render.scroll_y as f64 - s.render.y_origin as f64).floor() as f32;
+        let x2 = x1 + (w as f64 * s.zoom / scale) as f32;
+        let y2 = y1 + (h as f64 * s.zoom / scale) as f32;
+
+        let head_data = crate::state::WdRenderHeadData {
+            head_index,
+            x1,
+            y1,
+            x2,
+            y2,
+            queued: crate::state::WdRenderHeadFlags {
+                rotation: *rot as u8,
+                x_invert: *flipped,
+            },
+            ..Default::default()
+        };
+        s.render.heads.push(head_data);
+    }
+
+    // Queue a redraw on the canvas
+    if let Some(ref canvas) = s.canvas {
+        canvas.queue_draw();
     }
 }
 

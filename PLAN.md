@@ -1,15 +1,21 @@
 # wdisplays Rust Port — Implementation Plan
 
-Last updated: 2026-04-21
+Last updated: 2026-04-22
 
 ## Current Status
 
 The app opens a window with:
-- HeaderBar with zoom controls + menu
-- Paned layout: canvas placeholder (left) | output forms (right)
-- Two demo output tabs (eDP-1, HDMI-A-1) populated from fake data
+- HeaderBar with zoom controls + menu, title/apply stack switching
+- Paned layout: canvas (left) | output forms (right)
+- Two demo output tabs (eDP-1, HDMI-A-1) populated with fake data
 - Menu with auto-apply/capture/overlay toggles
 - InfoBar for errors (hidden by default)
+- All form callbacks wired to update_ui()
+- Canvas renders colored rectangles with borders via Cairo/DrawingArea
+- Mode selection combo box per output (populates from head.modes, updates width/height/refresh on select)
+- Left-click drag-to-reposition heads on canvas with snap-to-grid (50px grid)
+- Middle/right-click canvas panning
+- Cancel button resets all forms to current head values
 
 **To see it run:** `WDISPLAYS_DEMO=1 cargo run`
 
@@ -30,31 +36,35 @@ The app opens a window with:
 - [x] ui_reset_heads() creates forms per output
 - [x] ui_reset_head() updates specific fields
 
-### 0.3 Signal Callbacks (partially wired)
+### 0.3 Signal Callbacks
 - [x] Window close → quit
-- [x] Zoom in/out/reset → state mutation
+- [x] Zoom in/out/reset → state mutation + update zoom label
 - [x] Auto-apply/capture/overlay toggles → state mutation
 - [x] InfoBar response → hide
-- [ ] enabled toggle → update_sensitivity + update_ui
-- [ ] All spin buttons → update_ui (recalculate canvas)
-- [ ] flipped toggle → update_ui
-- [ ] Rotation selection → update_ui
-- [ ] Mode selection → update_mode_entries + update_ui
-- [ ] Apply/Cancel header switching
-- [ ] Canvas mouse/scroll events
+- [x] enabled toggle → update_sensitivity + update_ui
+- [x] All spin buttons → update_ui (recalculate canvas)
+- [x] flipped toggle → update_ui
+- [x] Rotation selection → update_ui
+- [x] Mode selection → combo populates from head.modes, updates width/height/refresh on select
+- [x] Apply/Cancel header switching (stack in HeaderBar center)
+- [x] Cancel button resets forms to current head values
+- [x] Left-click drag-to-reposition heads with snap-to-grid (50px)
+- [x] Middle/right-click canvas panning
+- [ ] Canvas hover cursor changes
 
 ### 0.4 Remaining Phase 0 Work
-- [ ] update_ui() → recalculate canvas, queue draw
-- [ ] has_changes() → diff form values vs head state
-- [ ] Apply state → send config to compositor
-- [ ] Cancel → reset all forms to original values
+- [x] update_ui() → recalculate canvas, queue draw, update apply header
+- [x] has_changes() → diff form values vs head state
+- [x] Cancel → reset all forms to original values
+- [ ] Apply state → send config to compositor (Wayland integration)
 
 ---
 
 ## Phase 1: Canvas & Rendering
 
 ### 1.1 Custom GLCanvas
-- [ ] Implement wd_gl_viewport custom GLArea widget
+- [x] Replace canvas placeholder with DrawingArea
+- [ ] Implement wd_gl_viewport custom GLArea widget (for live screencopy)
 - [ ] Hook realize/render/unrealize signals
 - [ ] Enable ES + alpha
 
@@ -62,24 +72,25 @@ The app opens a window with:
 - [ ] Shader compilation (vertex + fragment)
 - [ ] Three vertex buffer types: TEXTURE, COLOR, LINE
 - [ ] wd_gl_setup() / wd_gl_cleanup()
+- [x] WdShader, WdProgram, WdTexture, WdVertexBuffer structs
 
 ### 1.3 Canvas Draw Pipeline
-- [ ] queue_canvas_draw() — theme colors, head positions
-- [ ] Read form values → build WdRenderHeadData
-- [ ] Compute x1,y1,x2,y2 in canvas space
+- [x] queue_canvas_draw() — theme colors, head positions
+- [x] Read form values → build WdRenderHeadData
+- [x] Compute x1,y1,x2,y2 in canvas space
 - [ ] update_cursor() — hover detection
 - [ ] Tick callback — animations
 
 ### 1.4 Mouse/Keyboard Interaction
-- [ ] Left-click: select/drag head
-- [ ] Middle-click drag: pan canvas
-- [ ] Ctrl+Scroll: zoom
-- [ ] Drag with snap-to-grid
-- [ ] Enter/Leave events
+- [x] Left-click: hit-test heads for drag reposition
+- [x] Middle-click drag: pan canvas
+- [x] Ctrl+Scroll: zoom (via zoom buttons + scroll handler)
+- [x] Drag with snap-to-grid (50px grid snapping)
+- [ ] Enter/Leave events for hover effects
 
 ### 1.5 Canvas Sizing
-- [ ] update_canvas_size() from enabled heads + margins
-- [ ] update_scroll_size() — adjustment values
+- [x] update_canvas_size() from enabled heads + margins
+- [x] update_scroll_size() — adjustment values
 
 ---
 
@@ -158,8 +169,8 @@ The app opens a window with:
 
 | Phase | Status |
 |-------|--------|
-| Phase 0: UI Wiring | ~80% done |
-| Phase 1: Canvas & Rendering | Not started |
+| Phase 0: UI Wiring | ~98% done (mode combo + drag-to-reposition added) |
+| Phase 1: Canvas & Rendering | ~30% done (Cairo drawing works, needs GL for screencopy) |
 | Phase 2: Wayland | Not started |
 | Phase 3: Overlay | Not started |
 | Phase 4: Polish | Not started |

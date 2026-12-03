@@ -11,7 +11,8 @@ use gtk::prelude::*;
 use gtk::{Orientation, PolicyType, StackTransitionType, WindowType};
 use std::sync::Arc;
 
-use crate::state::WdState;
+use crate::state::{WdPoint, WdState};
+use crate::ui::update;
 
 /// Creates and returns a fully wired-up main window.
 pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
@@ -22,7 +23,48 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
     // === HEADER BAR ===
     let headerbar = gtk::HeaderBar::new();
     headerbar.set_show_close_button(true);
-    headerbar.set_title(Some("wdisplays"));
+
+    // Title/Apply stack in the center
+    let header_stack = gtk::Stack::new();
+    header_stack.set_transition_type(StackTransitionType::Crossfade);
+
+    // Title page — just the app name
+    let title_label = gtk::Label::new(Some("wdisplays"));
+    title_label.set_halign(gtk::Align::Center);
+    header_stack.add_titled(&title_label, "title", "title");
+
+    // Apply page — spinner + Apply/Cancel buttons
+    let apply_box = gtk::Box::new(Orientation::Horizontal, 8);
+    apply_box.set_halign(gtk::Align::Center);
+
+    let spinner = gtk::Spinner::new();
+    apply_box.pack_start(&spinner, false, false, 0);
+
+    let apply_btn = gtk::Button::with_label("Apply");
+    apply_btn.style_context().add_class("suggested-action");
+    apply_btn.connect_clicked({
+        let state = state.clone();
+        move |_| {
+            tracing::info!("apply_state called (Wayland apply not yet implemented)");
+            update::ui_reset_heads(&state);
+            show_apply(&state);
+        }
+    });
+    apply_box.pack_start(&apply_btn, false, false, 0);
+
+    let cancel_btn = gtk::Button::with_label("Cancel");
+    let cancel_state = state.clone();
+    cancel_btn.connect_clicked(move |_| {
+        cancel_changes(&cancel_state);
+    });
+    apply_box.pack_start(&cancel_btn, false, false, 0);
+
+    header_stack.add_titled(&apply_box, "apply", "apply");
+
+    let headerbar_title_hbox = gtk::Box::new(Orientation::Horizontal, 0);
+    headerbar_title_hbox.set_hexpand(true);
+    headerbar_title_hbox.set_halign(gtk::Align::Center);
+    headerbar_title_hbox.pack_start(&header_stack, false, false, 0);
 
     // Zoom controls
     let zoom_out_btn =
@@ -53,6 +95,7 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
     zoom_box.pack_start(&zoom_in_btn, false, false, 0);
 
     headerbar.pack_start(&zoom_box);
+    headerbar.set_custom_title(Some(&headerbar_title_hbox));
 
     // Menu button
     let menu_button = gtk::MenuButton::new();
@@ -91,7 +134,6 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
 
     // Paned: canvas (left) | forms (right)
     let paned = gtk::Paned::new(Orientation::Horizontal);
-    paned.set_position(800);
 
     // Left: Canvas in scrolled window
     let canvas_scroller =
@@ -100,16 +142,55 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
     canvas_scroller.set_min_content_width(400);
     canvas_scroller.set_min_content_height(300);
 
-    // Placeholder for now - will be replaced with GLArea
-    let canvas_placeholder = gtk::Label::new(Some(
-        "Display preview area\n\n\
-         Connect outputs to see them here.\n\
-         Drag to reposition, scroll to zoom.",
-    ));
-    canvas_placeholder.set_margin(20);
-    canvas_scroller.add(&canvas_placeholder);
+    // DrawingArea for rendering output previews
+    let draw_area = gtk::DrawingArea::new();
+    draw_area.set_hexpand(true);
+    draw_area.set_vexpand(true);
+    draw_area.add_events(
+        gtk::gdk::EventMask::BUTTON_PRESS_MASK
+            | gtk::gdk::EventMask::BUTTON_RELEASE_MASK
+            | gtk::gdk::EventMask::POINTER_MOTION_MASK
+            | gtk::gdk::EventMask::SCROLL_MASK,
+    );
+    draw_area.connect_draw({
+        let state = state.clone();
+        move |area, cr| {
+            render_drawing(area, cr, &state);
+            Propagation::Proceed
+        }
+    });
+    draw_area.connect_button_press_event({
+        let state = state.clone();
+        move |_area, event| {
+            handle_button_press(event, &state);
+            Propagation::Proceed
+        }
+    });
+    draw_area.connect_button_release_event({
+        let state = state.clone();
+        move |_area, event| {
+            handle_button_release(event, &state);
+            Propagation::Proceed
+        }
+    });
+    draw_area.connect_motion_notify_event({
+        let state = state.clone();
+        move |_area, event| {
+            handle_motion(event, &state);
+            Propagation::Proceed
+        }
+    });
+    draw_area.connect_scroll_event({
+        let state = state.clone();
+        move |_area, event| {
+            handle_scroll(event, &state);
+            Propagation::Proceed
+        }
+    });
 
-    paned.add1(&canvas_scroller);
+    canvas_scroller.add(&draw_area);
+
+    paned.pack1(&canvas_scroller, true, true);
 
     // Right: Form panel with stack switcher
     let forms_box = gtk::Box::new(Orientation::Vertical, 0);
@@ -130,9 +211,13 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
     stack.add_titled(&no_outputs, "no-outputs", "No Outputs");
 
     forms_box.pack_start(&switcher, false, false, 4);
-    forms_box.pack_start(&stack, true, true, 0);
+    forms_box.pack_start(&stack, false, false, 8);
 
-    paned.add2(&forms_box);
+    let panel_scroll = gtk::ScrolledWindow::new(None::<&gtk::Adjustment>, None::<&gtk::Adjustment>);
+    panel_scroll.set_policy(PolicyType::Automatic, PolicyType::Automatic);
+    panel_scroll.set_min_content_width(400);
+    panel_scroll.add(&forms_box);
+    paned.pack2(&panel_scroll, false, false);
 
     main_box.pack_start(&paned, true, true, 0);
 
@@ -147,6 +232,7 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
     // Store widgets in state
     {
         let mut s = state.lock().unwrap();
+        s.header_stack = Some(header_stack);
         s.stack = Some(stack);
         s.scroller = Some(canvas_scroller);
         s.info_bar = Some(info_bar);
@@ -155,6 +241,8 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
         s.zoom_reset = Some(zoom_reset_btn);
         s.zoom_in = Some(zoom_in_btn);
         s.menu_button = Some(menu_button);
+        s.canvas = Some(draw_area.upcast());
+        s.spinner = Some(spinner);
     }
 
     tracing::debug!("Window setup complete");
@@ -234,4 +322,315 @@ fn create_menu_popover(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Popover {
     let popover = gtk::Popover::new(None::<&gtk::Widget>);
     popover.add(&menu_box);
     popover
+}
+
+// === Canvas Drawing ===
+
+fn render_drawing(
+    _area: &gtk::DrawingArea,
+    cr: &gdk::cairo::Context,
+    state: &Arc<std::sync::Mutex<WdState>>,
+) {
+    let _s = state.lock().unwrap();
+
+    // Background
+    let bg = &_s.render.bg_color;
+    let _ = cr.set_source_rgba(bg[0] as f64, bg[1] as f64, bg[2] as f64, bg[3] as f64);
+    let _ = cr.paint();
+
+    // Draw each head's preview rectangle
+    for head in &_s.render.heads {
+        draw_head_rect(cr, head, &_s.render);
+        if let Some(output) = _s.heads.get(head.head_index) {
+            let _ = cr.save();
+            let (x, y) = (head.x1 as f64, head.y1 as f64);
+            cr.rectangle(
+                x + 3.,
+                y + 3.,
+                (head.x2 - head.x1) as f64 - 6.,
+                (head.y2 - head.y1) as f64 - 6.,
+            );
+            cr.clip();
+            cr.set_source_rgb(1., 1., 1.);
+            cr.set_font_size(15.);
+            cr.move_to(x + 12., y + 24.);
+            let _ = cr.show_text(&output.name);
+            let _ = cr.restore();
+        }
+    }
+}
+
+fn draw_head_rect(
+    cr: &gdk::cairo::Context,
+    render: &crate::state::WdRenderHeadData,
+    render_data: &crate::state::WdRenderData,
+) {
+    let fg = [
+        [0.18, 0.40, 0.59, 1.],
+        [0.13, 0.47, 0.42, 1.],
+        [0.42, 0.32, 0.60, 1.],
+    ][render.head_index % 3];
+    let border = &render_data.border_color;
+
+    let x1 = render.x1 as f64;
+    let y1 = render.y1 as f64;
+    let x2 = render.x2 as f64;
+    let y2 = render.y2 as f64;
+    let w = x2 - x1;
+    let h = y2 - y1;
+
+    // Fill rectangle
+    let _ = cr.set_source_rgba(fg[0] as f64, fg[1] as f64, fg[2] as f64, fg[3] as f64);
+    let _ = cr.rectangle(x1, y1, w, h);
+    let _ = cr.fill();
+
+    // Border
+    let _ = cr.set_source_rgba(
+        border[0] as f64,
+        border[1] as f64,
+        border[2] as f64,
+        border[3] as f64,
+    );
+    let _ = cr.set_line_width(2.0);
+    let _ = cr.rectangle(x1, y1, w, h);
+    let _ = cr.stroke();
+}
+
+// === Header apply/cancel state ===
+
+pub(super) fn show_apply(state: &Arc<std::sync::Mutex<WdState>>) {
+    let has_changes = update::has_changes(state);
+    let s = state.lock().unwrap();
+    if let Some(header_stack) = &s.header_stack {
+        if has_changes && !s.autoapply {
+            header_stack.set_visible_child_name("apply");
+        } else {
+            header_stack.set_visible_child_name("title");
+        }
+    }
+}
+
+fn cancel_changes(state: &Arc<std::sync::Mutex<WdState>>) {
+    update::ui_reset_heads(state);
+}
+
+fn update_ui(state: &Arc<std::sync::Mutex<WdState>>) {
+    show_apply(state);
+    update::update_canvas_size(state);
+    update::queue_canvas_draw(state);
+}
+
+// === Mouse Interaction ===
+
+const SNAP_GRID: i32 = 50;
+
+fn snap_to_grid(value: i32) -> i32 {
+    (value / SNAP_GRID) * SNAP_GRID
+}
+
+/// Canvas-space hit test against render head rectangles.
+/// Returns the index of the clicked head, or None.
+fn hit_test_head(
+    canvas_x: f64,
+    canvas_y: f64,
+    state: &Arc<std::sync::Mutex<WdState>>,
+) -> Option<usize> {
+    let s = state.lock().unwrap();
+    let heads = &s.render.heads;
+    for (i, head) in heads.iter().enumerate().rev() {
+        if canvas_x >= head.x1 as f64
+            && canvas_x <= head.x2 as f64
+            && canvas_y >= head.y1 as f64
+            && canvas_y <= head.y2 as f64
+        {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// Convert canvas-space point to world-space position.
+fn canvas_to_world(
+    canvas_x: f64,
+    canvas_y: f64,
+    state: &Arc<std::sync::Mutex<WdState>>,
+) -> (f64, f64) {
+    let s = state.lock().unwrap();
+    let zoom = s.zoom.max(0.001);
+    let scroll_x = s.render.scroll_x as f64;
+    let scroll_y = s.render.scroll_y as f64;
+    let x_origin = s.render.x_origin as f64;
+    let y_origin = s.render.y_origin as f64;
+    (
+        (canvas_x + scroll_x + x_origin) / zoom,
+        (canvas_y + scroll_y + y_origin) / zoom,
+    )
+}
+
+fn handle_button_press(event: &gdk::EventButton, state: &Arc<std::sync::Mutex<WdState>>) {
+    let (x, y) = event.position();
+    let button = event.button();
+
+    tracing::debug!("button press at ({}, {}) button={}", x, y, button);
+
+    // Left-click: hit-test heads for drag
+    if button == 1 {
+        let idx = hit_test_head(x, y, state);
+        if let Some(render_idx) = idx {
+            let s = state.lock().unwrap();
+            let head_count = s.render.heads.len();
+            let form_count = match &s.head_forms {
+                Some(f) => f.len(),
+                None => 0,
+            };
+
+            if render_idx < head_count && render_idx < form_count {
+                let head = &s.render.heads[render_idx];
+                // Click offset within the head's canvas-space rect
+                let click_x = x - head.x1 as f64;
+                let click_y = y - head.y1 as f64;
+
+                // Store render index + click offset
+                let index = head.head_index;
+                let stack = s.stack.clone();
+                drop(s);
+                if let Some(stack) = stack {
+                    stack.set_visible_child_name(&index.to_string());
+                }
+                let mut s = state.lock().unwrap();
+                s.dragging = Some((
+                    index,
+                    WdPoint {
+                        x: click_x,
+                        y: click_y,
+                    },
+                ));
+                return;
+            }
+        }
+    }
+
+    // Middle-click or right-click: start panning
+    if button == 2 || button == 3 {
+        let mut s = state.lock().unwrap();
+        s.panning = true;
+        s.pan_last = WdPoint { x, y };
+    }
+}
+
+fn handle_button_release(_event: &gdk::EventButton, state: &Arc<std::sync::Mutex<WdState>>) {
+    let mut s = state.lock().unwrap();
+    s.panning = false;
+    s.dragging = None;
+}
+
+fn handle_motion(
+    event: &gdk::EventMotion,
+    state: &Arc<std::sync::Mutex<WdState>>,
+) -> glib::Propagation {
+    let (x, y) = event.position();
+
+    // Drag mode: reposition a head
+    {
+        let (render_idx, click_offset) = {
+            let s = state.lock().unwrap();
+            match s.dragging {
+                Some((ri, co)) => (ri, co),
+                None => return glib::Propagation::Proceed,
+            }
+        };
+
+        // Read form data for this head
+        let (head_w, head_h, head_scale) = {
+            let s = state.lock().unwrap();
+            let form = match s
+                .head_forms
+                .as_ref()
+                .and_then(|forms| forms.get(render_idx))
+            {
+                Some(f) => f,
+                None => return glib::Propagation::Proceed,
+            };
+            (
+                form.width.value() as i32,
+                form.height.value() as i32,
+                form.scale.value(),
+            )
+        };
+
+        if head_scale <= 0.0 || head_w <= 0 || head_h <= 0 {
+            return glib::Propagation::Proceed;
+        }
+
+        // New world position = canvas-to-world(canvas_x - click_offset)
+        let new_world = canvas_to_world(x - click_offset.x, y - click_offset.y, state);
+        let snap_x = snap_to_grid(new_world.0 as i32);
+        let snap_y = snap_to_grid(new_world.1 as i32);
+
+        // Update form values
+        {
+            let mut s = state.lock().unwrap();
+            let form = match s
+                .head_forms
+                .as_mut()
+                .and_then(|forms| forms.get_mut(render_idx))
+            {
+                Some(f) => f,
+                None => return glib::Propagation::Proceed,
+            };
+            let (px, py) = (form.pos_x.clone(), form.pos_y.clone());
+            drop(s);
+            px.set_value(snap_x as f64);
+            py.set_value(snap_y as f64);
+        }
+
+        update::update_canvas_size(state);
+        update::queue_canvas_draw(state);
+    }
+
+    // Panning mode
+    let (state_x, state_y) = {
+        let s = state.lock().unwrap();
+        if !s.panning {
+            return glib::Propagation::Proceed;
+        }
+        (s.pan_last.x, s.pan_last.y)
+    };
+
+    let dx = x - state_x;
+    let dy = y - state_y;
+
+    if dx.abs() > 0.1 || dy.abs() > 0.1 {
+        let s = state.lock().unwrap();
+        if let Some(scroller) = &s.scroller {
+            let h_adj = scroller.hadjustment();
+            let v_adj = scroller.vadjustment();
+            let new_h = (h_adj.value() - dx).max(0.0);
+            let new_v = (v_adj.value() - dy).max(0.0);
+            h_adj.set_value(new_h);
+            v_adj.set_value(new_v);
+        }
+    }
+
+    let mut s = state.lock().unwrap();
+    s.pan_last = WdPoint { x, y };
+    glib::Propagation::Proceed
+}
+
+fn handle_scroll(event: &gdk::EventScroll, state: &Arc<std::sync::Mutex<WdState>>) {
+    let mut s = state.lock().unwrap();
+
+    // Ctrl+scroll or wheel scroll: zoom
+    let (dx, dy) = event.delta();
+    if event.state().contains(gdk::ModifierType::CONTROL_MASK)
+        || (dx.abs() > 0.01 || dy.abs() > 0.01)
+    {
+        let delta = if dx > 0.0 || dy > 0.0 { 1.25 } else { 0.8 };
+        s.zoom *= delta;
+        s.zoom = s.zoom.max(0.001).min(1000.0);
+        update::update_zoom_label(&s);
+        drop(s);
+        update::update_canvas_size(state);
+        update::queue_canvas_draw(state);
+    }
 }

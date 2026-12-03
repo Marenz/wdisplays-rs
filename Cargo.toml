@@ -44,8 +44,8 @@ log = "0.4"
 pango = "0.19"
 
 # OpenGL
+gl = "0.14"
 glutin = "0.32"
-wgpu = "22"
 
 # Num traits for math operations
 num-traits = "0.2"
