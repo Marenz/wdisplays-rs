@@ -15,6 +15,8 @@ This is an independent Rust/GTK 3 port of **[wdisplays](https://github.com/artiz
 
 ## Build and run
 
+For x86-64 Linux, download the `.deb` or `.rpm` from [Releases](https://github.com/Marenz/wdisplays-rs/releases). Install the downloaded file with `sudo apt install ./wdisplays-rs_*.deb`, `sudo dnf install ./wdisplays-rs-*.rpm`, or `sudo zypper install ./wdisplays-rs-*.rpm`. Launch **wdisplays-rs** from your application menu or run `wdisplays-rs`. Packages use a distinct executable name so upstream `wdisplays` can remain installed.
+
 You need Linux, Rust **1.92+**, a C toolchain, `pkg-config`, GTK 3 and Wayland development libraries, and GTK 3 layer-shell (`libgtk-layer-shell.so.0`). On Debian/Ubuntu, install the native dependencies with:
 
 ```sh

@@ -4,6 +4,8 @@ This is a work-in-progress GTK 3 port of wdisplays. `src/compositor.rs` reads ou
 
 ## Development
 
+- `.github/workflows/packages.yml` packages a locked release build for x86-64. Pushes and PRs produce a workflow artifact; publishing a release attaches `.deb`, `.rpm` and `SHA256SUMS`. To backfill an existing release, dispatch the workflow from `main` with its exact `vX.Y.Z` tag. The packaging recipes come from the workflow ref; the application and license come from the tag.
+
 - Physical monitor identification uses GTK 3's `libgtk-layer-shell.so.0` runtime and the compositor's layer-shell protocol. Use the same GDK monitor for the connector label and layer surface placement.
 
 - Rust 1.92+ and `pkg-config` with GTK 3 development libraries (including GLib, Pango and Cairo). Wayland crates handle protocol bindings; `gl` and `glutin` support the planned OpenGL renderer.

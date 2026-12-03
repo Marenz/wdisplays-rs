@@ -1,0 +1,70 @@
+name: Linux packages
+on:
+  pull_request:
+  push:
+    branches: [main]
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing release tag to package (e.g. v1.0.0)
+        required: true
+        type: string
+permissions:
+  contents: read
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.event.release.tag_name || '' }}
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Validate release tag
+        if: env.RELEASE_TAG != ''
+        run: '[[ "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]'
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_TAG && format('refs/tags/{0}', env.RELEASE_TAG) || github.sha }}
+          path: application
+          persist-credentials: false
+      - name: Install build and packaging tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y pkg-config libgtk-3-dev libgtk-layer-shell-dev libwayland-dev dpkg-dev rpm desktop-file-utils
+      - run: rustup default stable
+      - run: cargo build --release --locked
+        working-directory: application
+      - name: Build and verify packages
+        run: |
+          desktop-file-validate packaging/wdisplays-rs.desktop
+          bash packaging/package.sh deb application dist
+          bash packaging/package.sh rpm application dist
+          sudo apt-get install -y ./dist/*.deb
+          test -x /usr/bin/wdisplays-rs
+          rpm -qlp dist/*.rpm | grep -Fx /usr/bin/wdisplays-rs
+          rpm -qpR dist/*.rpm | grep -F libgtk-layer-shell.so.0
+          (cd dist && sha256sum *.deb *.rpm > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: dist/
+          if-no-files-found: error
+  publish:
+    needs: build
+    if: github.event_name == 'release' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-x86_64
+          path: dist
+      - name: Attach packages to the existing release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$RELEASE_TAG" dist/*.deb dist/*.rpm dist/SHA256SUMS --clobber

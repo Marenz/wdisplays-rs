@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=wdisplays-rs
+Comment=Arrange and configure Wayland monitors
+Exec=wdisplays-rs
+Icon=video-display
+Terminal=false
+Categories=Settings;HardwareSettings;
