@@ -239,7 +239,8 @@ pub fn setup_window(state: &Arc<std::sync::Mutex<WdState>>) -> gtk::Window {
     });
     draw_area.connect_scroll_event({
         let state = state.clone();
-        move |_area, event| handle_scroll(event, &state)
+        let remainder = std::cell::Cell::new(0.0);
+        move |_area, event| handle_scroll(event, &state, &remainder)
     });
 
     canvas_scroller.add(&draw_area);
@@ -804,13 +805,52 @@ fn handle_motion(
     glib::Propagation::Proceed
 }
 
-fn handle_scroll(event: &gdk::EventScroll, state: &Arc<std::sync::Mutex<WdState>>) -> Propagation {
+fn handle_scroll(
+    event: &gdk::EventScroll,
+    state: &Arc<std::sync::Mutex<WdState>>,
+    remainder: &std::cell::Cell<f64>,
+) -> Propagation {
+    let rotate = event.state().contains(gdk::ModifierType::SHIFT_MASK);
     let steps = match event.direction() {
         gdk::ScrollDirection::Up => 1.0,
         gdk::ScrollDirection::Down => -1.0,
-        gdk::ScrollDirection::Smooth => -event.delta().1,
+        gdk::ScrollDirection::Left if rotate => 1.0,
+        gdk::ScrollDirection::Right if rotate => -1.0,
+        gdk::ScrollDirection::Smooth => {
+            let (x, y) = event.delta();
+            if rotate && x.abs() > y.abs() { -x } else { -y }
+        }
         _ => return Propagation::Proceed,
     };
+    if rotate {
+        let total = if event.direction() == gdk::ScrollDirection::Smooth {
+            remainder.get() + steps
+        } else {
+            steps
+        };
+        remainder.set(total.fract());
+        let ticks = total.trunc() as i32;
+        if ticks != 0 {
+            let button = {
+                let s = state.lock().unwrap();
+                s.stack
+                    .as_ref()
+                    .and_then(|stack| stack.visible_child_name())
+                    .and_then(|page| page.parse::<usize>().ok())
+                    .and_then(|i| s.head_forms.as_ref()?.get(i))
+                    .filter(|f| f.enabled.is_active())
+                    .map(|f| {
+                        f.rotations[(f.rotation_index() as i32 + ticks).rem_euclid(4) as usize]
+                            .clone()
+                    })
+            };
+            if let Some(button) = button {
+                button.set_active(true);
+            }
+        }
+        return Propagation::Stop;
+    }
+    remainder.set(0.);
     if steps != 0.0 {
         let mut s = state.lock().unwrap();
         s.auto_fit = false;
