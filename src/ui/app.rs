@@ -437,9 +437,95 @@ fn render_drawing(
             );
             cr.clip();
             cr.set_source_rgb(1., 1., 1.);
-            cr.set_font_size(15.);
-            cr.move_to(x + 12., y + 24.);
-            let _ = cr.show_text(&output.name);
+            let (w, h) = (f64::from(head.x2 - head.x1), f64::from(head.y2 - head.y1));
+            let rot = usize::from(head.queued.rotation) % 4;
+            // Map the physical panel's down vector back into layout coordinates.
+            // In Cairo's y-down space, 270° sends (0, 1) to the right.
+            let (mut dx, dy) = [(0., 1.), (-1., 0.), (0., -1.), (1., 0.)][rot];
+            if head.queued.x_invert {
+                dx = -dx;
+            }
+            // Triple the original 11px radius, shrinking only to stay inside small tiles.
+            let (cx, cy) = (x + w * (0.5 + 0.3 * dx), y + h * (0.5 + 0.3 * dy));
+            let r = ((cx - x).min(x + w - cx).min(cy - y).min(y + h - cy) - 3.).clamp(0., 33.);
+            cr.arc(cx, cy, r, 0., std::f64::consts::TAU);
+            cr.set_source_rgba(0., 0., 0., 0.38);
+            let _ = cr.fill();
+            let _ = cr.save();
+            cr.translate(cx, cy);
+            cr.rotate((-dx).atan2(dy));
+            cr.set_source_rgb(1., 1., 1.);
+            cr.set_line_width((r * 0.19).max(1.));
+            cr.move_to(0., -r * 0.58);
+            cr.line_to(0., r * 0.48);
+            cr.move_to(-r * 0.40, r * 0.10);
+            cr.line_to(0., r * 0.54);
+            cr.line_to(r * 0.40, r * 0.10);
+            let _ = cr.stroke();
+            let _ = cr.restore();
+            cr.set_source_rgb(1., 1., 1.);
+            cr.set_font_size(30.);
+            let line_width = |baseline: f64, ascent: f64| {
+                if baseline + 6. >= cy - r && baseline - ascent <= cy + r {
+                    cx - r - x - 13.
+                } else {
+                    w - 18.
+                }
+            };
+            tile_line(cr, &output.name, x + 9., y + 35., line_width(y + 35., 30.));
+            if let Some(f) = _s
+                .head_forms
+                .as_ref()
+                .and_then(|fs| fs.get(head.head_index))
+            {
+                cr.set_font_size(12.);
+                let rows = [
+                    format!(
+                        "{}×{} · {:.2} Hz",
+                        f.width.value_as_int(),
+                        f.height.value_as_int(),
+                        f.refresh.value()
+                    ),
+                    format!(
+                        "Scale {:.2}× · {}°{}",
+                        f.scale.value(),
+                        rot * 90,
+                        if f.flipped.is_active() {
+                            " · flipped"
+                        } else {
+                            ""
+                        }
+                    ),
+                    format!(
+                        "Position {}, {}",
+                        f.pos_x.value_as_int(),
+                        f.pos_y.value_as_int()
+                    ),
+                    output.description.clone().unwrap_or_default(),
+                    format!("{} × {} mm", output.physical_width, output.physical_height),
+                ];
+                for (i, line) in rows.iter().enumerate() {
+                    let baseline = 55. + i as f64 * 16.;
+                    if baseline + 5. > h {
+                        break;
+                    }
+                    let [red, green, blue] = [
+                        [0.76, 0.95, 1.],
+                        [1., 0.88, 0.62],
+                        [0.84, 1., 0.76],
+                        [0.97, 0.84, 1.],
+                        [0.86, 0.89, 0.94],
+                    ][i];
+                    cr.set_source_rgb(red, green, blue);
+                    tile_line(
+                        cr,
+                        line,
+                        x + 9.,
+                        y + baseline,
+                        line_width(y + baseline, 14.),
+                    );
+                }
+            }
             let _ = cr.restore();
         }
     }
@@ -466,6 +552,29 @@ fn render_drawing(
             let _ = cr.stroke();
         }
     }
+}
+
+/// Keep annotations inside their own tile, even for long EDID descriptions.
+fn tile_line(cr: &gdk::cairo::Context, text: &str, x: f64, y: f64, width: f64) {
+    let fits = |s: &str| cr.text_extents(s).is_ok_and(|e| e.x_advance() <= width);
+    if !fits("…") {
+        return;
+    }
+    cr.move_to(x, y);
+    if fits(text) {
+        let _ = cr.show_text(text);
+        return;
+    }
+    let mut short = String::new();
+    for ch in text.chars() {
+        short.push(ch);
+        if !fits(&format!("{short}…")) {
+            short.pop();
+            break;
+        }
+    }
+    short.push('…');
+    let _ = cr.show_text(&short);
 }
 
 fn draw_head_rect(
